@@ -218,7 +218,8 @@ public class CarQueryService {
         // Step 2: การคัดเลือกปัญหา
         ProblemSelection sel = round.latestSelection().orElse(null);
         List<String> selWarnings = CarRules.selectionWarnings(car, sel,
-                sel != null && sel.approvedBy() != null ? sel.approvedBy() : ctx.actor() == null ? null : ctx.actor().id());
+                sel != null && sel.approvedBy() != null ? sel.approvedBy()
+                        : ctx.actor() != null && ctx.actor().isReviewer() ? ctx.actor().id() : null);
         String draft = CarWorkflowService.draftDecisionSummary(car, sel == null ? List.of() : sel.selectedCandidateIds());
         // Step 3: ผลตรวจหลักฐานของแต่ละสาเหตุ (ให้ UI แสดง checklist โดยไม่เขียนกติกาซ้ำ)
         Map<String, RuleResult> causeChecks = new LinkedHashMap<>();
