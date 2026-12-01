@@ -28,10 +28,12 @@ export function ChecklistPanel({
   return (
     <section className="checklist" aria-label={title}>
       <h3 className="checklist-title">
-        {title}{' '}
-        <span className="checklist-count">
-          ({passed}/{items.length} ผ่าน)
-        </span>
+        {title}
+        {items.length > 0 && (
+          <span className="checklist-count">
+            ({passed}/{items.length} ผ่าน)
+          </span>
+        )}
       </h3>
       {items.length === 0 ? (
         <p className="muted">{emptyText}</p>

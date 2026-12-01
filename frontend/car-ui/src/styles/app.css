@@ -1350,3 +1350,11 @@ legend {
     transition: none !important;
   }
 }
+
+.check-ok {
+  color: var(--success);
+}
+
+.check-fail {
+  color: var(--danger);
+}
