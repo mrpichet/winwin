@@ -345,7 +345,7 @@ public final class Views {
     }
 
     /**
-     * หลักฐานของ workflow ต่อ CAR (ให้ผู้รับผิดชอบ CMMI ตรวจ).
+     * หลักฐานของ workflow ต่อ CAR (ใช้ประกอบการทบทวนกระบวนการภายใน).
      *
      * @param car         CAR
      * @param approvals   ประวัติการอนุมัติ

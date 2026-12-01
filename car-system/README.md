@@ -1,0 +1,242 @@
+# ระบบ CAR (Causal Analysis and Resolution)
+
+ระบบบริหารจัดการ CAR สำหรับใช้งานภายในเครือข่ายองค์กร ตั้งแต่บันทึกปัญหา คัดเลือกปัญหาด้วย Pareto วิเคราะห์สาเหตุ วางแผนมาตรการ ตรวจประสิทธิผล ไปจนถึงปิด CAR และติดตามการเกิดซ้ำ
+
+> ระบบนี้เป็นเครื่องมือช่วยเก็บหลักฐานและบังคับลำดับการทำงานตามกติกาที่กำหนด ไม่ได้รับรองว่าองค์กรเป็นไปตามมาตรฐานหรือโมเดลกระบวนการใด
+
+## สารบัญ
+
+- [โครงสร้าง](#โครงสร้าง)
+- [สิ่งที่ต้องมี](#สิ่งที่ต้องมี)
+- [เริ่มใช้งาน](#เริ่มใช้งาน)
+- [การตั้งค่า](#การตั้งค่า)
+- [การใช้งานหน้าจอ](#การใช้งานหน้าจอ)
+- [ตัวอย่าง cURL](#ตัวอย่าง-curl)
+- [การทดสอบ](#การทดสอบ)
+- [Dependency และผลตรวจช่องโหว่](#dependency-และผลตรวจช่องโหว่)
+- [ข้อจำกัด](#ข้อจำกัด)
+- [แนวทางต่อยอด](#แนวทางต่อยอด-auth--ฐานข้อมูลจริง--mcp)
+
+## โครงสร้าง
+
+```
+car-system/
+├── backend/                 Maven multi-module (Java 25, Spring Boot 4.1.2)
+│   ├── car-domain/          โมเดล กติกาธุรกิจ (CarRules) เครื่องคำนวณ Pareto/FMEA — Java ล้วน ไม่มี Spring
+│   ├── car-application/     use case ทั้งหมด (CarWorkflowService, CarQueryService, ...) และ port (interface)
+│   ├── car-infrastructure/  ที่เก็บข้อมูลในหน่วยความจำ + JSON snapshot, สถิติ (Apache Commons Math), ข้อมูลตัวอย่าง
+│   └── car-api/             REST API, security, ให้บริการหน้าเว็บ (SPA) จาก JAR เดียว
+├── frontend/car-ui/         Vite + React + TypeScript (CSS และกราฟ SVG เขียนเอง)
+├── docs/
+│   ├── api.md               สัญญา REST API ทั้งหมด
+│   └── architecture.md      สถาปัตยกรรม ลำดับการแก้ไขข้อมูล การเก็บข้อมูล ความปลอดภัย
+└── scripts/
+    ├── build                npm ci && npm run build แล้ว ./mvnw package → JAR เดียว
+    └── dev                  รัน backend + Vite dev server พร้อมกัน
+```
+
+ทุกการแก้ไขข้อมูลผ่านชั้น application เท่านั้น (REST controller ไม่แตะ domain โดยตรง) จึงเพิ่มช่องทางอื่น เช่น MCP ได้โดยใช้กติกาชุดเดียวกัน
+
+## สิ่งที่ต้องมี
+
+| เครื่องมือ | เวอร์ชัน |
+|---|---|
+| JDK | 25 (ตั้ง `JAVA_HOME` ให้ชี้ไปที่ JDK 25) |
+| Node.js | 22.22 ขึ้นไป (ทดสอบกับ 22.23.5) และ npm 10 |
+| Maven | ไม่ต้องติดตั้ง ใช้ `./mvnw` ที่มากับโปรเจกต์ |
+
+ไม่ใช้ Docker
+
+## เริ่มใช้งาน
+
+### สร้าง JAR เดียวแล้วรัน
+
+```bash
+cd car-system
+./scripts/build                         # npm ci + build หน้าเว็บ แล้ว ./mvnw package (รันเทสต์ backend ด้วย)
+java -jar backend/car-api/target/car-system.jar
+# เปิด http://localhost:8080
+```
+
+ใช้ `SKIP_TESTS=1 ./scripts/build` เพื่อข้ามเทสต์ของ Maven
+
+### โหมดพัฒนา
+
+```bash
+cd car-system
+./scripts/dev
+# หน้าเว็บ http://localhost:5173 (Vite proxy /api ไปที่ http://localhost:8080)
+```
+
+ไม่ได้ใช้ `@vitejs/plugin-react` (ไม่ได้รับอนุมัติ dependency) จึงใช้ JSX transform ในตัวของ Vite แทน ผลคือไม่มี React Fast Refresh: แก้ไฟล์แล้วหน้าเว็บจะ reload ทั้งหน้า
+
+### ครั้งแรกที่เปิด
+
+1. เลือกชื่อในเมนู **"ทำงานในนามของ"** ที่มุมขวาบน (ระบบไม่มีการยืนยันตัวตน ผู้กระทำเก็บใน HTTP session)
+2. ข้อมูลตัวอย่างมี 11 CAR ครอบคลุมทุกสถานะ เช่น CAR-2026-0001 (Pareto 54/3/1 → Cum. % 93.10 / 98.28 / 100.00), CAR-2026-0004 (ตรวจไม่ผ่าน → รอบที่ 2), CAR-2026-0005 (พักนาน), CAR-2026-0011 (ปิดแล้วพ้นช่วงติดตาม)
+3. รีเซ็ตเป็นข้อมูลตัวอย่างได้ที่ **ตั้งค่า → รีเซ็ตเป็นข้อมูลตัวอย่าง** (ต้องยืนยัน และ backend สำรองไฟล์เดิมก่อนเสมอ)
+
+ผู้ใช้ตัวอย่าง:
+
+| id | ชื่อ | บทบาท |
+|---|---|---|
+| `u-somchai` | สมชาย ใจดี | ผู้รายงาน |
+| `u-wipa` | วิภา รักงาน | ผู้วิเคราะห์, ผู้รายงาน |
+| `u-prasert` | ประเสริฐ ทบทวน | ผู้ทบทวน, EPG |
+| `u-kamol` | กมล ทำจริง | ผู้รับผิดชอบมาตรการ |
+| `u-arun` | อรุณ ผู้ดูแล | ผู้ดูแลระบบ, ผู้ทบทวน |
+| `u-napa` | นภา โครงการ | PM, ผู้ทบทวน |
+
+## การตั้งค่า
+
+ตั้งผ่าน environment variable หรือ `--ชื่อ=ค่า` ตอนรัน JAR
+
+| ตัวแปร | ค่าเริ่มต้น | ความหมาย |
+|---|---|---|
+| `PORT` | `8080` | พอร์ต HTTP |
+| `CAR_DATA_FILE` | `./data/car-data.json` | ไฟล์ JSON snapshot (เขียนแบบ atomic: เขียนไฟล์ชั่วคราวแล้ว move) |
+| `CAR_DATA_BACKUP_COUNT` | `10` | จำนวนไฟล์สำรองล่าสุดที่เก็บไว้ |
+| `CAR_TIMEZONE` | `Asia/Bangkok` | เขตเวลาของระบบ |
+
+- ไฟล์ข้อมูลมี `schemaVersion` และ migrate อัตโนมัติตอนอ่าน (ไฟล์จาก schema ที่ใหม่กว่าโปรแกรมจะถูกปฏิเสธ ไม่เขียนทับ)
+- วันเวลาใน API เป็น ISO-8601 พร้อม offset หน้าเว็บแสดงตามเวลา Asia/Bangkok และเลือกปี พ.ศ./ค.ศ. ได้ที่หน้าตั้งค่า (ค่าเริ่มต้น พ.ศ.)
+
+## การใช้งานหน้าจอ
+
+| หน้า | สิ่งที่ทำได้ |
+|---|---|
+| แดชบอร์ด | การ์ดสรุป, กราฟตามสถานะ/ความสำคัญ/ทีม/กระบวนการ (คลิกแท่งเพื่อกรองรายการ), ผลก่อน–หลัง, COPQ, CAR ที่พัก |
+| รายการ CAR | ค้นหา (หน่วงเวลา), กรองตามสถานะ/ความสำคัญ/ทีม/CAR Level/โครงการ/Org Focus/ผู้รับผิดชอบ/เกินกำหนด, แบ่งหน้าฝั่ง server — เงื่อนไขทั้งหมดเก็บใน URL |
+| สร้าง CAR | ฟอร์ม 4 ขั้น, บันทึกร่างในเบราว์เซอร์อัตโนมัติ, เตือน CAR ที่อาจซ้ำ |
+| รายละเอียด CAR | แท็บแรก **คัดเลือกปัญหา (Select Problem)**: Problem Collection, ปัญหาที่เสนอ (เพิ่ม/นำเข้า CSV), Pareto, การคัดเลือกและอนุมัติ — ตามด้วยข้อมูลทั่วไป, วิเคราะห์สาเหตุ, มาตรการและประสิทธิผล, ต้นทุนและบทเรียน, ประวัติ/audit |
+| พิมพ์ | `/cars/{id}/print` สรุปทั้งฉบับสำหรับพิมพ์หรือบันทึก PDF ผ่านเบราว์เซอร์ |
+| รออนุมัติ / งานของฉัน | คิวของผู้ทบทวน และมาตรการของผู้ใช้ปัจจุบันพร้อมการแจ้งเตือนใกล้/เกินกำหนด |
+| รายงาน | ดาวน์โหลด CSV 8 ชนิด (UTF-8 BOM เปิดใน Excel ได้ ป้องกัน CSV injection) |
+| หลักฐาน workflow | การอนุมัติทุกขั้น วิธีวิเคราะห์ที่ใช้ ประวัติสถานะ และ audit log ต่อ CAR (ส่งออก CSV ได้) |
+| บทเรียน / ต้นทุน / ตั้งค่า | คลังบทเรียนจาก CAR ที่ปิดแล้ว, COPQ และผลประโยชน์สุทธิ, ผู้ใช้/โครงการ/Org Focus/เกณฑ์ต่าง ๆ |
+
+หลักการของหน้าจอ:
+- **ไม่เขียนกติกาซ้ำในหน้าเว็บ** ปุ่มที่ทำไม่ได้จะถูกปิดพร้อมเหตุผลภาษาไทยจาก backend (`blockers`) และ backend ตรวจซ้ำทุกครั้ง
+- แก้ไขชนกัน (version ไม่ตรง) ได้ 409 และหน้าเว็บแสดงแถบให้โหลดข้อมูลล่าสุด
+- ยืนยันการกระทำสำคัญด้วย `<dialog>`, toast ใช้ `aria-live`, กราฟ SVG มี `<title>/<desc>` และตารางข้อมูลประกอบ, รองรับโหมดมืด
+- ไม่ใช้ `dangerouslySetInnerHTML` ลิงก์ภายนอกรับเฉพาะ http/https และเปิดด้วย `rel="noopener noreferrer"`
+
+## ตัวอย่าง cURL
+
+API ใช้ cookie session และ CSRF แบบ cookie-to-header (`XSRF-TOKEN` → `X-XSRF-TOKEN`) ดูสัญญาเต็มที่ [docs/api.md](docs/api.md)
+
+```bash
+B=http://localhost:8080/api/v1
+# 1) ขอ cookie XSRF-TOKEN และ CARSESSION
+curl -s -c jar.txt -b jar.txt $B/session > /dev/null
+T=$(awk '/XSRF-TOKEN/ {print $7}' jar.txt)
+H=(-b jar.txt -c jar.txt -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json')
+
+# 2) ทำงานในนามของผู้รายงาน แล้วสร้าง CAR (ได้ 201 สถานะร่าง)
+curl -s "${H[@]}" -X PUT -d '{"userId":"u-somchai"}' $B/session/actor > /dev/null
+curl -s "${H[@]}" -X POST $B/cars -d '{
+  "carLevel":"PROJECT","projectCode":"PRJ-ALPHA","carName":"defect หลุดไปถึงลูกค้า",
+  "priority":"HIGH","relatedCarIds":[],"recurring":false,
+  "problemCollection":{"description":"defect ที่ลูกค้าพบเพิ่มขึ้น","dataType":"Defect"}}'
+
+# 3) รายการ CAR ที่เกินกำหนด เรียงตามความสำคัญ
+curl -s -b jar.txt "$B/cars?overdue=true&sort=-priority&size=20"
+
+# 4) ตัวเลือกการเปลี่ยนสถานะพร้อมเหตุผลที่ทำไม่ได้
+curl -s -b jar.txt $B/cars/car-0001/transitions
+
+# 5) ได้ 422 (กติกาธุรกิจ): ปิด CAR ที่ยังอยู่สถานะคัดกรอง
+curl -s "${H[@]}" -X POST -d '{"version":1,"target":"CLOSED"}' $B/cars/car-0001/transitions
+
+# 6) ได้ 409: ส่ง version เก่า
+curl -s "${H[@]}" -X PUT $B/cars/car-0008 -d '{"version":0,"carLevel":"PROJECT","projectCode":"PRJ-BETA",
+  "carCode":"CAR-2026-0008","carName":"x","priority":"LOW","relatedCarIds":[],"recurring":false}'
+
+# 7) คำนวณ Pareto (54/3/1 → 93.10 / 98.28 / 100.00)
+curl -s "${H[@]}" -X POST $B/pareto -d '{"items":[
+  {"id":"a","no":1,"category":"A","frequency":54,"weight":1},
+  {"id":"b","no":2,"category":"B","frequency":3,"weight":1},
+  {"id":"c","no":3,"category":"C","frequency":1,"weight":1}]}'
+
+# 8) ส่งออกรายงาน CSV
+curl -s -b jar.txt -o cars.csv "$B/reports/export?type=cars"
+
+# 9) ไม่ส่ง CSRF → 403
+curl -s -o /dev/null -w '%{http_code}\n' -b jar.txt -X PUT -H 'Content-Type: application/json' \
+     -d '{"userId":"u-wipa"}' $B/session/actor
+```
+
+## การทดสอบ
+
+| ชุดทดสอบ | คำสั่ง | ผลล่าสุด (1 ธ.ค. 2569) |
+|---|---|---|
+| Backend (JUnit 6 + MockMvc + HTTP จริง) | `cd backend && ./mvnw test` | ผ่าน 68 เทสต์ — กติกาข้อ 1–16, state machine, Pareto/FMEA/สถิติ, migration, atomic write/backup, concurrency, สถานการณ์ workflow, สัญญา API, cookie/CSRF |
+| Frontend unit (Vitest + Testing Library) | `cd frontend/car-ui && npm test` | ผ่าน 24 เทสต์ — วันที่ (พ.ศ./ค.ศ., เขตเวลา), StatusBadge, Stepper, ChecklistPanel, FmeaTable, API errors, ฟอร์มวิเคราะห์ |
+| E2E (Playwright, ต่อ backend จริง) | `cd frontend/car-ui && npm run e2e` | ผ่าน 6 เทสต์ — วงจรเต็มผ่านหน้าจอ (ร่าง→ปิด), ปุ่มถูกบล็อกพร้อมเหตุผล, ไม่ผ่าน→รอบใหม่, 409 จากสองแท็บ, สลับผู้ใช้, รีเซ็ต |
+| Typecheck / lint | `npm run typecheck && npm run lint` | ผ่าน (TypeScript strict, ESLint strictTypeChecked, ห้าม `any`) |
+
+E2E ต้อง build JAR ก่อน (`./scripts/build`) แล้ว Playwright จะเปิด JAR ที่พอร์ต 8091 พร้อมไฟล์ข้อมูลแยก (`e2e/.data`) และรีเซ็ตข้อมูลก่อนทุกเทสต์ ตัวแปรที่ใช้ได้: `JAVA_HOME`, `E2E_BASE_URL` (ใช้เซิร์ฟเวอร์ที่รันอยู่แล้ว — ข้อมูลจะถูกรีเซ็ต), `PLAYWRIGHT_CHROMIUM_PATH` (ใช้ Chromium ที่ติดตั้งไว้แล้ว) ถ้ายังไม่มีเบราว์เซอร์ของ Playwright ให้รัน `npx playwright install chromium`
+
+## Dependency และผลตรวจช่องโหว่
+
+### นโยบาย
+- ใช้เฉพาะ dependency ที่อนุญาต และไม่ใช้เวอร์ชันที่ออกมาไม่ถึง 2 สัปดาห์ ณ วันที่เลือก (1 ธ.ค. 2569) — เช่น Spring Boot 4.1.3/4.2.0 ใหม่เกินไป จึงใช้ 4.1.2
+- frontend ติดตั้งด้วย `npm install --before=2026-11-17` เพื่อให้ dependency ทางอ้อมอยู่ในกติกาเดียวกัน, `.npmrc` ตั้ง `save-exact`, commit `package-lock.json` และ build ด้วย `npm ci`
+- TypeScript ใช้ 6.0.3 (ไม่ใช่ 7.x) เพราะ typescript-eslint 8.73 รองรับ TypeScript < 6.1
+
+### Dependency หลัก
+- **Backend (runtime 64 artifact):** Spring Boot 4.1.2 (Spring Framework 7.0.10, Spring Security 7.1.2, Tomcat 11.0.27), Jackson 3.1.7, Hibernate Validator 9.1.5, Apache Commons Math 3.6.1 — ทดสอบด้วย JUnit 6 ผ่าน `spring-boot-starter-test`
+- **Frontend runtime:** react 19.3.1, react-dom 19.3.1, react-router 8.5.1
+- **Frontend dev:** vite 8.3.8, vitest 5.1.0, typescript 6.0.3, eslint 10.15.0, typescript-eslint 8.73.0, @eslint/js 10.0.1, @playwright/test 1.65.1, @testing-library/react 16.3.3, @testing-library/dom 10.4.2, jsdom 31.0.1, @types/react 19.3.0, @types/react-dom 19.3.0
+- dependency ที่ขอเพิ่มและได้รับอนุมัติ (devDependency เท่านั้น): jsdom, @types/react, @types/react-dom, typescript-eslint, @eslint/js, @testing-library/dom — ไม่ได้ใช้ jest-dom, user-event, @vitejs/plugin-react, eslint-plugin-react-hooks (ไม่ได้รับอนุมัติ)
+
+### ผลตรวจ (1 ธ.ค. 2569)
+
+| การตรวจ | ผล |
+|---|---|
+| `npm audit --omit=dev` (สิ่งที่อยู่ในหน้าเว็บจริง) | **0 ช่องโหว่** |
+| `npm audit` (รวม dev) | **1 รายการ ระดับ critical:** `cross-spawn` 7.0.6 ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)) มาทางอ้อมจาก eslint ใช้ตอนพัฒนาเท่านั้น กระทบเฉพาะการเรียก batch file บน Windows ไม่อยู่ใน JAR หรือหน้าเว็บ — เวอร์ชันที่แก้แล้ว (7.1.x) ออกเมื่อ 28–29 พ.ย. 2569 ยังไม่ครบ 2 สัปดาห์ จึงยังไม่อัปเดต (รอผู้ดูแลตัดสินใจ; อัปเดตได้ตามกติกาหลัง 13 ธ.ค. 2569) |
+| ตรวจช่องโหว่ dependency ของ Maven | **ยังไม่ได้ตรวจกับฐานข้อมูลช่องโหว่** — เครื่องที่ใช้พัฒนาเชื่อมต่อ OSV, OSS Index และ NVD ไม่ได้ (ถูกปิดโดย network policy) และไม่ได้เพิ่ม plugin ตรวจช่องโหว่ใน `pom.xml` เพราะต้องขออนุมัติ dependency ก่อน — ที่ตรวจแล้วคือรายการ dependency ทั้งหมดผ่าน `./mvnw dependency:list` (102 artifact รวม test) และทุกเวอร์ชันมาจาก BOM ของ Spring Boot 4.1.2 |
+
+วิธีตรวจ Maven เองบนเครื่องที่เชื่อมต่ออินเทอร์เน็ตได้ (ไม่ต้องแก้ `pom.xml`):
+
+```bash
+cd backend
+./mvnw -q dependency:list -DoutputFile=deps.txt -DappendOutput=true
+# ทางเลือก 1: OSV-Scanner (https://google.github.io/osv-scanner/)
+osv-scanner scan source -r .
+# ทางเลือก 2: OWASP Dependency-Check เรียกจาก command line โดยไม่เพิ่มเข้า pom
+./mvnw org.owasp:dependency-check-maven:check
+```
+
+หรือเปิด Dependabot alerts ใน GitHub repository นี้
+
+## ข้อจำกัด
+
+- **ไม่มีการยืนยันตัวตน**: ใครก็เลือก "ทำงานในนามของ" ผู้ใช้คนใดก็ได้ ใช้เฉพาะในเครือข่ายภายในที่ไว้ใจได้ ห้ามเปิดสู่อินเทอร์เน็ต
+- **เก็บข้อมูลในหน่วยความจำ + ไฟล์ JSON**: เหมาะกับ instance เดียวและข้อมูลระดับหลักพัน CAR ไม่รองรับหลาย instance พร้อมกัน, ทุกการแก้ไขเขียนไฟล์ทั้งก้อน
+- ไม่มีการอัปโหลดไฟล์หลักฐาน เก็บเป็นลิงก์ http/https ไปยังระบบเอกสารขององค์กร
+- การแจ้งเตือนแสดงในหน้าเว็บเท่านั้น (ไม่มีอีเมล/แชต)
+- สถิติในระบบมีเฉพาะสถิติเชิงพรรณนา, t-test (Welch/paired) และ Pearson correlation — สถิติขั้นสูงให้บันทึกผลจากเครื่องมือภายนอก
+- ไม่มี React Fast Refresh ในโหมดพัฒนา (ดูหัวข้อโหมดพัฒนา)
+- หน้าพิมพ์ใช้ความสามารถพิมพ์/บันทึก PDF ของเบราว์เซอร์ ไม่ได้สร้างไฟล์ PDF ฝั่ง server
+- ทดสอบ E2E บน Chromium เท่านั้น
+
+## แนวทางต่อยอด: auth / ฐานข้อมูลจริง / MCP
+
+รายละเอียดอยู่ใน [docs/architecture.md](docs/architecture.md#แนวทางต่อยอด) สรุป:
+
+**เพิ่มระบบยืนยันตัวตน**
+- เปลี่ยน `SessionCurrentUserService` ให้อ่านผู้ใช้จาก `SecurityContext` (เช่น OIDC/SAML ขององค์กร) ชั้น application/domain ไม่ต้องแก้ เพราะเข้าถึงผู้ใช้ผ่าน `CurrentUserService` เท่านั้น
+- ใน `SecurityConfig` เปลี่ยน `permitAll()` เป็น `authenticated()` แล้วเลิกใช้หรือจำกัด dropdown "ทำงานในนามของ" ให้ผู้ดูแลระบบใช้ impersonate พร้อมบันทึก `onBehalfOf`
+
+**ย้ายไปฐานข้อมูลจริง**
+- เขียน implementation ใหม่ของ `CarRepository`, `SettingsRepository`, `AuditLogRepository`, `DataAdminPort` ใน car-infrastructure (เช่น JDBC/JPA) แล้วเปลี่ยน bean ใน `CoreConfig`
+- ใช้คอลัมน์ `version` ทำ optimistic locking (`UPDATE ... WHERE id = ? AND version = ?`) — สัญญา 409 ของ API คงเดิม
+- นำเข้าข้อมูลครั้งแรกจากไฟล์ JSON snapshot ปัจจุบัน
+
+**MCP server สำหรับ AI**
+- ประกอบ service จาก car-application ชุดเดียวกับ REST แล้ว implement `CurrentUserService` ที่คืน `Channel.MCP` และ `onBehalfOf` = ผู้ใช้ที่มอบหมายงาน
+- เริ่มจาก tool อ่านอย่างเดียว (รายการ, รายละเอียด, แดชบอร์ด, Pareto)
+- **AI ทำได้เพียงร่าง** (ร่างสาเหตุ ร่างมาตรการ ร่างสรุปการตัดสินใจ) **ห้ามอนุมัติ** ยืนยันสาเหตุ ทบทวนประสิทธิผล หรือปิด CAR — การตัดสินใจต้องเป็นของคน
+- audit log ต้องบันทึกว่า AI กระทำในนามของผู้ใช้คนใด (`channel = MCP`, `onBehalfOf`) ซึ่งโครงสร้าง audit รองรับแล้ว
