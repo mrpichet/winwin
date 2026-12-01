@@ -1,0 +1,210 @@
+# สัญญา REST API — ระบบ CAR (Causal Analysis and Resolution)
+
+เอกสารนี้คือสัญญาระหว่าง frontend (car-ui) กับ backend (car-api) และเป็นฐานสำหรับ MCP server ในอนาคต
+
+- **Base URL:** `/api/v1` (same-origin; ไม่เปิด CORS)
+- **รูปแบบข้อมูล:** JSON UTF-8; วันที่ `YYYY-MM-DD`; วันเวลาเป็น ISO-8601 พร้อม offset เช่น `2026-12-01T10:15:00+07:00`
+- **การยืนยันตัวตน:** ไม่มี. ผู้ใช้เลือก "ทำงานในนามของ" ด้วย `PUT /session/actor` ระบบเก็บไว้ใน HTTP session (cookie `CARSESSION`, HttpOnly, SameSite=Lax)
+- **CSRF:** ทุกคำขอ `POST/PUT/DELETE` ต้องส่ง header `X-XSRF-TOKEN` ที่มีค่าเท่ากับ cookie `XSRF-TOKEN` (ได้จาก `GET /session`)
+- **ช่องทาง (audit log):** frontend ส่ง header `X-Client-Channel: UI` ถ้าไม่ส่ง ระบบบันทึกเป็น `API` (ค่า `MCP` สงวนไว้ ไม่รับจาก header)
+- **Optimistic concurrency:** ทุกคำขอที่แก้ไข CAR ต้องส่ง `version` ล่าสุดของ CAR (ใน body; สำหรับ `DELETE` ส่งเป็น query `?version=`) ถ้าไม่ตรงได้ `409`
+
+## 1. รูปแบบข้อผิดพลาด (RFC 9457 ProblemDetail)
+
+Content-Type: `application/problem+json` ทุกกรณีมีฟิลด์ `type`, `title`, `status`, `detail`, `instance`, `code`
+
+| สถานะ | `code` | ฟิลด์เพิ่ม | ความหมาย |
+|---|---|---|---|
+| 400 | `validation` | `errors: [{field, message}]` | ข้อมูลไม่ผ่านการตรวจ (Bean Validation หรือ domain) |
+| 400 | `malformed` | `errors: [{field, message}]` | JSON อ่านไม่ได้ / ชนิดข้อมูลผิด / ขาดพารามิเตอร์ |
+| 403 | – | – | ไม่มีหรือผิด CSRF token |
+| 404 | `not-found` | – | ไม่พบ CAR / ข้อมูลย่อย / เส้นทาง API |
+| 409 | `version-conflict` | `currentVersion` | ข้อมูลถูกแก้ไขโดยผู้อื่น ให้โหลดใหม่ |
+| 422 | `business-rule` | `blockers: [..]`, `warnings: [..]` | ผิดกฎธุรกิจ (ข้อความภาษาไทยจาก Rules Engine) |
+| 500 | `internal` | – | ข้อผิดพลาดภายใน (ข้อความทั่วไป ไม่เปิดเผยรายละเอียด) |
+
+ตัวอย่าง 422:
+
+```json
+{
+  "type": "https://car-system.local/problems/business-rule",
+  "title": "ไม่สามารถดำเนินการได้",
+  "status": 422,
+  "detail": "ไม่อนุญาตให้ย้ายจากสถานะ \"คัดกรองแล้ว\" ไป \"ปิดแล้ว\" ตาม workflow",
+  "instance": "/api/v1/cars/car-0001/transitions",
+  "code": "business-rule",
+  "blockers": ["ไม่อนุญาตให้ย้ายจากสถานะ \"คัดกรองแล้ว\" ไป \"ปิดแล้ว\" ตาม workflow"],
+  "warnings": []
+}
+```
+
+## 2. คำตอบมาตรฐานของการแก้ไข CAR: `CarDetailResponse`
+
+ทุกคำขอที่แก้ไข CAR (POST/PUT/DELETE ภายใต้ `/cars/{id}`) ตอบรายละเอียดล่าสุดทั้งก้อน เพื่อให้ UI ได้ `version` ใหม่และตัวเลือกการเปลี่ยนสถานะที่คำนวณใหม่ทันที
+
+```jsonc
+{
+  "car": { "id": "car-0001", "carCode": "CAR-2026-0001", "status": "TRIAGED", "version": 2,
+           "currentRound": 1, "rounds": [ { "number": 1, "problemCandidates": [], "selectionHistory": [],
+           "causes": [], "analyses": [], "actions": [] } ], "...": "..." },
+  "pareto": { "rows": [ {"rank":1,"category":"...","frequency":54,"score":54,"cumulative":54,"cumulativePercent":93.10} ],
+              "total": 58, "message": null },
+  "analyses": { "1": [ { "artifact": {"id":"an-1","kind":"PARETO","data":{"type":"PARETO", "items":[]}}, "result": {}, "warnings": [] } ] },
+  "transitions": [ { "target": "ANALYZING", "label": "เริ่มวิเคราะห์", "kind": "FORWARD", "allowed": true,
+                     "blockers": [], "warnings": [], "requiresReason": false, "requiresReviewDate": false,
+                     "requiresEvidence": false, "consequence": "..." } ],
+  "alerts": [], "cost": { "copq": 0, "actionCost": 0, "netBenefit": 0, "benefitRatio": null },
+  "selectionWarnings": [], "draftSummary": "...", "causeChecks": { "cause-1": {"allowed": true, "blockers": [], "warnings": []} },
+  "candidatesEditable": { "allowed": false, "blockers": ["..."], "warnings": [] },
+  "withinFollowUp": false, "followUpEnd": null,
+  "warnings": ["คำเตือนจากการแก้ไขครั้งนี้ (ถ้ามี)"]
+}
+```
+
+> UI ต้องไม่เขียนกฎธุรกิจซ้ำ ให้ใช้ `transitions[].allowed/blockers`, `causeChecks`, `candidatesEditable` ในการเปิด/ปิดปุ่มและอธิบายเหตุผล
+
+## 3. Session
+
+| Method | Path | Body | คำตอบ |
+|---|---|---|---|
+| GET | `/session` | – | `{actor, users, yearFormat, timezone, serverTime}` และออก cookie `XSRF-TOKEN` |
+| PUT | `/session/actor` | `{userId}` | สถานะ session ใหม่ (400 ถ้าไม่พบผู้ใช้) |
+| DELETE | `/session/actor` | – | 204 |
+
+## 4. CAR
+
+| Method | Path | Body / Query | หมายเหตุ |
+|---|---|---|---|
+| GET | `/cars` | `q, status, team, priority, ownerId, overdue, carLevel, projectCode, focusId, process, sort, page (0), size (20, ≤100)` | `Page<CarListItem>`: `{items, page, size, totalItems, totalPages}`; `sort` เช่น `-updatedAt`, `carCode`, `-score`, `dueDate` |
+| POST | `/cars` | `CreateCarBody` | 201 + `CarDetailResponse` (สถานะ DRAFT, รอบที่ 1) |
+| GET | `/cars/duplicates` | `name, description, excludeId` | CAR ที่อาจซ้ำ (≤5 รายการ, similarity) |
+| GET | `/cars/{id}` | – | `CarDetailResponse` |
+| PUT | `/cars/{id}` | `UpdateCarBody` (`version`, ข้อมูลทั่วไป) | เปลี่ยน CAR Level ทำให้การคัดเลือกปัญหาที่อนุมัติแล้วต้องอนุมัติใหม่ |
+| GET | `/cars/{id}/transitions` | – | ตัวเลือกทั้งหมดพร้อม `allowed/blockers` |
+| POST | `/cars/{id}/transitions` | `{version, target, reason?, expectedReviewDate?, evidence?[]}` | เปลี่ยนสถานะผ่าน Rules Engine |
+| POST | `/cars/{id}/rounds` | `{version, reason, reselectProblems}` | เปิดรอบวิเคราะห์ใหม่ (เฉพาะ ANALYZING) |
+| POST | `/cars/{id}/evidence` | `{version, evidence:{title,url,description,methodId}}` | URL ต้องเป็น http/https |
+| DELETE | `/cars/{id}/evidence/{evidenceId}?version=` | – | |
+| POST / PUT / DELETE | `/cars/{id}/metrics[/{metricId}]` | `MetricBody` (USL/LSL) | |
+| PUT | `/cars/{id}/lessons` | `{version, lessons}` | |
+| PUT | `/cars/{id}/costs` | `{version, items:[{type: PROBLEM|ACTION, label, quantity, unitCost, actionId?}]}` | แทนที่ทั้งชุด |
+| POST | `/cars/{id}/recurrence-checks` | `{version, checkDate, recurred, note, evidenceUrl}` | ทำได้แม้ CAR ปิดแล้ว |
+| GET | `/cars/{id}/audit` | – | audit log ของ CAR |
+| GET | `/cars/{id}/workflow-evidence` | – | หลักฐานการทำงานตาม workflow |
+| GET | `/cars/{id}/workflow-evidence/export` | – | CSV |
+
+### ค่าของ `target` และชนิดการย้าย
+
+`DRAFT → SUBMITTED → TRIAGED → ANALYZING → CAUSE_CONFIRMED → ACTION_PLANNED → ACTION_APPROVED → IN_PROGRESS → EFFECTIVENESS_CHECK → CLOSED`
+
+| ชนิด (`kind`) | เงื่อนไขหลัก |
+|---|---|
+| `FORWARD` | ตามกฎข้อ 1–6, 13, 15 |
+| `REJECT` → `REJECTED` | จาก SUBMITTED/TRIAGED เท่านั้น, ผู้ทบทวน, ต้องมีเหตุผล, สถานะสิ้นสุด |
+| `HOLD` → `ON_HOLD` | จาก SUBMITTED ถึง EFFECTIVENESS_CHECK, ต้องมีเหตุผลและ `expectedReviewDate` (ไม่ใช่อดีต) |
+| `RESUME` | กลับไป `previousStatus` เท่านั้น |
+| `REANALYZE` / `REPLAN` | จาก EFFECTIVENESS_CHECK ไป ANALYZING / ACTION_PLANNED เมื่อมีมาตรการตรวจไม่ผ่าน (ไป ANALYZING เปิดรอบใหม่) |
+| `REOPEN` | จาก CLOSED ไป ANALYZING ภายในช่วงติดตาม (ค่าเริ่มต้น 60 วัน), ผู้ทบทวน, เหตุผล + หลักฐาน, เปิดรอบใหม่ |
+
+## 5. คัดเลือกปัญหา (Select Problem)
+
+| Method | Path | Body |
+|---|---|---|
+| PUT | `/cars/{id}/problem-collection` | `{version, problemCollection:{periodLabel, periodStart, periodEnd, dataType, organizationalFocusId, remark, description, baselineRef}}` |
+| POST | `/cars/{id}/problem-candidates` | `{version, no?, category, description, frequency, weight?, source}` |
+| PUT | `/cars/{id}/problem-candidates/{candidateId}` | เหมือนด้านบน |
+| DELETE | `/cars/{id}/problem-candidates/{candidateId}?version=` | – |
+| POST | `/cars/{id}/problem-candidates/import` | `{version, csv, replace}` — คอลัมน์ `category,frequency,weight,description,source` (มีหัวตารางหรือไม่ก็ได้, ≤100 KB, ≤500 แถว) |
+| GET | `/cars/{id}/pareto` | `ParetoResult` |
+| GET | `/cars/{id}/problem-selection` | `{carVersion, latest, history, warnings, draftSummary, candidatesEditable}` |
+| PUT | `/cars/{id}/problem-selection` | `{version, selectedCandidateIds, decisionSummary, rationale}` (ถ้าฉบับล่าสุดอนุมัติแล้ว จะสร้าง revision ใหม่) |
+| POST | `/cars/{id}/problem-selection/approve` | `{version, approvedDate?}` — ผู้อนุมัติ: ระดับ ORGANIZATION = EPG, PROJECT = PM |
+| POST | `/cars/{id}/problem-selection/return` | `{version, comment}` |
+
+**Pareto:** `score = frequency × weight` เรียงมาก→น้อย (เสมอกันเรียงตาม frequency แล้วตาม no) `cumulativePercent` ปัดเศษ 2 ตำแหน่งแบบ HALF_UP ตัวอย่าง 54/3/1 → Cum. 54/57/58, Cum.% 93.10/98.28/100.00 ถ้าผลรวมเป็น 0 ได้ `cumulativePercent: null` พร้อม `message`
+
+## 6. วิธีวิเคราะห์และผลวิเคราะห์
+
+| Method | Path | Body |
+|---|---|---|
+| GET | `/analysis-methods?activeOnly=true` | แคตตาล็อก (Pareto, FMEA, Fishbone, 5 Whys, Process Map, Bottleneck, ODC, สถิติ) — `brainstorming: true` ไม่นับเป็นหลักฐาน |
+| POST | `/cars/{id}/analyses` | `{version, kind, methodId, title, causeIds, data:{type: <KIND>, ...}}` |
+| PUT | `/cars/{id}/analyses/{analysisId}` | เหมือนด้านบน |
+| DELETE | `/cars/{id}/analyses/{analysisId}?version=` | – |
+| POST | `/pareto` | `{items:[{id,no,category,frequency,weight}]}` คำนวณไม่บันทึก |
+| POST | `/fmea` | `{items:[FmeaItem]}` → `{rows:[{item, rpn, highRpn, highSeverity, highSeverityLowRpn, missingRationale}], highSeverityLevel, rpnThreshold}` |
+| POST | `/statistics` | `{data: StatisticsData}` → `{outcome, warnings}` |
+
+`data.type` ที่รองรับ: `PARETO`, `FMEA`, `FISHBONE`, `FIVE_WHYS`, `ODC`, `BOTTLENECK`, `STATISTICS`, `EXTERNAL`
+
+## 7. สาเหตุ (Causes)
+
+| Method | Path | Body |
+|---|---|---|
+| POST | `/cars/{id}/causes` | `{version, description, category, methodIds, analysisIds, confidence?, confidenceRationale?}` |
+| PUT | `/cars/{id}/causes/{causeId}` | เหมือนด้านบน (สาเหตุที่ยืนยันแล้วแก้ไม่ได้) |
+| POST | `/cars/{id}/causes/{causeId}/evidence` | `{version, evidence}` |
+| POST | `/cars/{id}/causes/{causeId}/request-confirmation` | `{version}` |
+| POST | `/cars/{id}/causes/{causeId}/confirm` | `{version, comment}` — ผู้ทบทวนเท่านั้น |
+| POST | `/cars/{id}/causes/{causeId}/return` | `{version, comment, exclude}` |
+
+## 8. มาตรการและประสิทธิผล
+
+| Method | Path | Body |
+|---|---|---|
+| POST | `/cars/{id}/actions` | `{version, causeId, title, description, ownerId, dueDate, kpi:{metricName, definition, dataSource, baseline, target, comparator: LTE|GTE|LT|GT, minSampleSize}, standardize}` |
+| PUT / DELETE | `/cars/{id}/actions/{actionId}` | |
+| POST | `/cars/{id}/actions/{actionId}/progress` | `{version, status: IN_PROGRESS|DONE}` |
+| POST | `/cars/{id}/action-plan/return` | `{version, comment}` |
+| POST | `/cars/{id}/actions/{actionId}/effectiveness-checks` | `{version, measuredValue, sampleSize, dataSource, sameDefinition, comment, evidence}` |
+| POST | `/cars/{id}/effectiveness-checks/{checkId}/review` | `{version, verdict: PASS|FAIL, comment}` (PASS ทั้งที่ค่าไม่ถึงเกณฑ์ต้องมีความเห็น) |
+
+## 9. ภาพรวม อนุมัติ รายงาน
+
+| Method | Path | หมายเหตุ |
+|---|---|---|
+| GET | `/dashboard` | การ์ดสรุป + กราฟ (byStatus, byPriority, byTeam, byProcess, recurring, beforeAfter, costs, onHold, alerts) |
+| GET | `/approvals` | รายการรออนุมัติทุกชนิด พร้อม `check` (ผลตรวจกฎสำหรับผู้กระทำปัจจุบัน) |
+| POST | `/approvals/decisions` | `{type, carId, version, targetId?, decision: APPROVE|RETURN|PASS|FAIL, comment?, approvedDate?, evidence?}` |
+| GET | `/my-actions` | มาตรการของผู้กระทำปัจจุบัน |
+| GET | `/notifications?all=false` | ใกล้/เกินกำหนด (CAR ที่พักแสดงเป็น PAUSED) |
+| GET | `/lessons?q=` | บทเรียนจาก CAR ที่ปิดแล้ว |
+| GET | `/costs` | ต้นทุนรายตัว + สูตร |
+| GET | `/on-hold` | CAR ที่พักอยู่ |
+| GET | `/reports/types` | `cars, actions, overdue, on-hold, causes, effectiveness, costs, recurring` |
+| GET | `/reports/export?type=` | CSV UTF-8 BOM, ป้องกัน CSV injection (ค่าที่ขึ้นต้นด้วย `= + - @` ถูกใส่ `'` นำหน้า) |
+
+## 10. การตั้งค่าและแคตตาล็อก
+
+| Method | Path | Body |
+|---|---|---|
+| GET | `/settings` | `SettingsDto` (มี `version` ของการตั้งค่า) |
+| PUT | `/settings` | `{version, ...ฟิลด์ที่ต้องการแก้}` (ฟิลด์ที่ไม่ส่งคงเดิม) — ผู้ดูแลระบบ |
+| PUT | `/settings/users` | `{version, user}` |
+| PUT | `/settings/projects` | `{version, project}` |
+| PUT | `/settings/organizational-focus` | `{version, focus}` |
+| PUT | `/settings/analysis-methods` | `{version, method}` |
+| GET | `/catalog/organizational-focus?activeOnly=true` | |
+| GET | `/projects?activeOnly=true` | |
+| GET | `/users?activeOnly=true` | |
+| POST | `/seed/reset` | รีเซ็ตเป็นข้อมูลตัวอย่าง — backend สำรองไฟล์ก่อนเสมอ ตอบ `{backup, message}` |
+
+## 11. ตัวอย่าง cURL
+
+```bash
+B=http://localhost:8080/api/v1
+# 1) ขอ cookie XSRF-TOKEN
+curl -s -c jar.txt -b jar.txt $B/session > /dev/null
+T=$(awk '/XSRF-TOKEN/ {print $7}' jar.txt)
+# 2) ทำงานในนามของ EPG
+curl -s -c jar.txt -b jar.txt -X PUT -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json' \
+     -d '{"userId":"u-prasert"}' $B/session/actor
+# 3) รายการ CAR หน้าแรก
+curl -s -b jar.txt "$B/cars?size=5&sort=-updatedAt"
+# 4) ได้ 422: พยายามปิด CAR ที่ยังอยู่สถานะคัดกรอง
+curl -s -b jar.txt -X POST -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json' \
+     -d '{"version":1,"target":"CLOSED"}' $B/cars/car-0001/transitions
+# 5) ไม่ส่ง CSRF → 403
+curl -s -o /dev/null -w '%{http_code}\n' -b jar.txt -X PUT -H 'Content-Type: application/json' \
+     -d '{"userId":"u-wipa"}' $B/session/actor
+```
