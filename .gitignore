@@ -1,0 +1,17 @@
+# Build outputs
+car-system/backend/**/target/
+node_modules/
+car-system/frontend/car-ui/dist/
+car-system/frontend/car-ui/test-results/
+car-system/frontend/car-ui/playwright-report/
+car-system/frontend/car-ui/e2e/.data/
+# Runtime data (JSON store and backups)
+data/
+car-system/backend/data/
+car-system/backend/car-api/data/
+*.log
+*.tsbuildinfo
+.idea/
+.vscode/
+*.iml
+.DS_Store

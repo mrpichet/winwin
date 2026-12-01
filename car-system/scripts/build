@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# สร้าง JAR เดียวที่รวม REST API และหน้าเว็บ (SPA)
+#   1) frontend: npm ci (ติดตั้งตาม package-lock.json แบบตรงตัว) แล้ว npm run build -> frontend/car-ui/dist
+#   2) backend : ./mvnw package -> คัดลอก dist เข้า static/ ของ car-api แล้วได้ backend/car-api/target/car-system.jar
+# ตัวเลือก: SKIP_TESTS=1 เพื่อข้ามการรันเทสต์ของ Maven
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Step 1: ตรวจเครื่องมือ
+command -v npm >/dev/null || { echo "ไม่พบ npm (ต้องใช้ Node.js 22 ขึ้นไป)" >&2; exit 1; }
+if [[ -n "${JAVA_HOME:-}" ]]; then
+  JAVA_BIN="$JAVA_HOME/bin/java"
+else
+  JAVA_BIN="$(command -v java || true)"
+fi
+[[ -x "$JAVA_BIN" ]] || { echo "ไม่พบ Java (ต้องใช้ JDK 25) — ตั้ง JAVA_HOME" >&2; exit 1; }
+JAVA_MAJOR="$("$JAVA_BIN" -XshowSettings:properties -version 2>&1 | awk -F'= ' '/java.specification.version/ {print $2}')"
+if [[ "${JAVA_MAJOR%%.*}" -lt 25 ]]; then
+  echo "ต้องใช้ JDK 25 ขึ้นไป (พบ $JAVA_MAJOR) — ตั้ง JAVA_HOME ให้ชี้ไปที่ JDK 25" >&2
+  exit 1
+fi
+
+# Step 2: build frontend
+echo "==> frontend: npm ci && npm run build"
+(cd "$ROOT/frontend/car-ui" && npm ci && npm run build)
+
+# Step 3: build backend (รวม SPA เข้า JAR)
+echo "==> backend: ./mvnw package"
+MVN_ARGS=(-B package)
+if [[ "${SKIP_TESTS:-0}" == "1" ]]; then
+  MVN_ARGS+=(-DskipTests)
+fi
+(cd "$ROOT/backend" && ./mvnw "${MVN_ARGS[@]}")
+
+echo "==> เสร็จแล้ว: $ROOT/backend/car-api/target/car-system.jar"
+echo "    รันด้วย: java -jar backend/car-api/target/car-system.jar  แล้วเปิด http://localhost:8080"

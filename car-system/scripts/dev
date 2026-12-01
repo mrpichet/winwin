@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# โหมดพัฒนา: รัน backend (Spring Boot, พอร์ต 8080) และ frontend (Vite dev server, พอร์ต 5173) พร้อมกัน
+#   - Vite proxy /api ไปที่ backend (เปลี่ยนได้ด้วย CAR_API_URL)
+#   - ข้อมูลเก็บที่ backend/data/car-data.json (เปลี่ยนได้ด้วย CAR_DATA_FILE)
+#   - กด Ctrl+C เพื่อหยุดทั้งสองโปรเซส
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export CAR_DATA_FILE="${CAR_DATA_FILE:-$ROOT/backend/data/car-data.json}"
+
+# Step 1: ติดตั้ง dependency ของ frontend ถ้ายังไม่มี (ตาม lockfile)
+if [[ ! -d "$ROOT/frontend/car-ui/node_modules" ]]; then
+  (cd "$ROOT/frontend/car-ui" && npm ci)
+fi
+
+# Step 2: เริ่ม backend (ติดตั้งโมดูลภายในก่อน แล้วรัน car-api)
+(cd "$ROOT/backend" && ./mvnw -q -B install -DskipTests && ./mvnw -q -B -pl car-api spring-boot:run) &
+BACKEND_PID=$!
+
+# Step 3: หยุดทุกโปรเซสเมื่อออก
+cleanup() {
+  kill "$BACKEND_PID" 2>/dev/null || true
+  pkill -P "$BACKEND_PID" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+# Step 4: เริ่ม Vite dev server (foreground)
+cd "$ROOT/frontend/car-ui"
+echo "==> เปิด http://localhost:5173 (backend: http://localhost:8080)"
+npm run dev
