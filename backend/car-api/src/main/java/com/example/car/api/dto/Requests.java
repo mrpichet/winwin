@@ -171,7 +171,7 @@ public final class Requests {
     public record TransitionBody(@NotNull(message = VERSION_REQUIRED) Long version,
                                  @NotNull(message = "ต้องระบุสถานะเป้าหมาย") CarStatus target,
                                  @Size(max = 4000) String reason, LocalDate expectedReviewDate,
-                                 @Valid List<EvidenceBody> evidence) {
+                                 List<@Valid EvidenceBody> evidence) {
 
         /**
          * แปลงเป็นคำสั่ง.
@@ -462,7 +462,7 @@ public final class Requests {
     public record EffectivenessBody(@NotNull(message = VERSION_REQUIRED) Long version,
                                     @NotNull(message = "ต้องระบุค่าที่วัดได้") Double measuredValue,
                                     @Min(0) int sampleSize, String dataSource, boolean sameDefinition,
-                                    @Size(max = 4000) String comment, @Valid List<EvidenceBody> evidence) {
+                                    @Size(max = 4000) String comment, List<@Valid EvidenceBody> evidence) {
 
         /**
          * แปลงเป็นคำสั่ง.
@@ -502,7 +502,7 @@ public final class Requests {
     public record DecisionBody(@NotNull Commands.ApprovalType type, @NotBlank String carId,
                                @NotNull(message = VERSION_REQUIRED) Long version, String targetId,
                                @NotNull Commands.Decision decision, @Size(max = 4000) String comment,
-                               LocalDate approvedDate, @Valid List<EvidenceBody> evidence) {
+                               LocalDate approvedDate, List<@Valid EvidenceBody> evidence) {
 
         /**
          * แปลงเป็นคำสั่ง.
