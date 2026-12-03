@@ -197,7 +197,7 @@ class ApiContractTest {
     @DisplayName("Security headers และ actuator เฉพาะ health")
     void securityHeaders() throws Exception {
         // Step 1: header ของคำตอบ API
-        mvc.perform(get("/api/v1/dashboard").session(session))
+        mvc.perform(get("/api/v1/approvals").session(session))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
                 .andExpect(header().string("X-Frame-Options", "DENY"))
@@ -207,6 +207,17 @@ class ApiContractTest {
         // Step 2: actuator
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
         mvc.perform(get("/actuator/env")).andExpect(status().isNotFound());
+    }
+
+    /**
+     * Dashboard ถูกถอดออกแล้ว: endpoint เดิมต้องไม่มีอยู่.
+     *
+     * @throws Exception เมื่อคำขอผิดพลาด
+     */
+    @Test
+    @DisplayName("GET /api/v1/dashboard ถูกถอดออก (404)")
+    void dashboardRemoved() throws Exception {
+        mvc.perform(get("/api/v1/dashboard").session(session)).andExpect(status().isNotFound());
     }
 
     /**

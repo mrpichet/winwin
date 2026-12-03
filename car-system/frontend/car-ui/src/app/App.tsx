@@ -1,10 +1,9 @@
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
 import { ApprovalsPage } from '../features/approvals/ApprovalsPage';
 import { CarDetailPage } from '../features/car-detail/CarDetailPage';
 import { CarListPage } from '../features/cars/CarListPage';
 import { NewCarPage } from '../features/cars/NewCarPage';
 import { CostsPage } from '../features/costs/CostsPage';
-import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { LessonsPage } from '../features/lessons/LessonsPage';
 import { MyActionsPage } from '../features/my-actions/MyActionsPage';
 import { PrintPage } from '../features/print/PrintPage';
@@ -28,7 +27,8 @@ export function App() {
         element={
           <Layout>
             <Routes>
-              <Route path="/" element={<DashboardPage />} />
+              {/* หน้าแรกคือรายการ CAR (Dashboard ถูกถอดออกแล้ว) */}
+              <Route path="/" element={<Navigate to="/cars" replace />} />
               <Route path="/cars" element={<CarListPage />} />
               <Route path="/cars/new" element={<NewCarPage />} />
               <Route path="/cars/:id" element={<CarDetailPage />} />

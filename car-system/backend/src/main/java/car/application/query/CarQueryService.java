@@ -58,7 +58,7 @@ import car.domain.model.Evidence;
 import car.domain.model.StatusChange;
 
 /**
- * Query service: รายการ/ค้นหา/สรุป Dashboard/คิวอนุมัติ/งานของฉัน/รายงาน (อ่านอย่างเดียว ไม่มีการแก้ไข).
+ * Query service: รายการ/ค้นหา/คิวอนุมัติ/งานของฉัน/รายงาน (อ่านอย่างเดียว ไม่มีการแก้ไข).
  */
 public class CarQueryService {
 
@@ -559,71 +559,20 @@ public class CarQueryService {
     }
 
     // ------------------------------------------------------------------------------------------------
-    // Dashboard และรายงาน
+    // รายงาน
     // ------------------------------------------------------------------------------------------------
 
     /**
-     * สรุป Dashboard.
+     * สรุปปัญหาและสาเหตุที่เกิดซ้ำ (หมวดเดียวกันพบในหลาย CAR) สำหรับรายงาน "recurring".
      *
-     * @return Dashboard
+     * @return หมวดปัญหาที่ถูกเลือกซ้ำ และหมวดสาเหตุที่ยืนยันซ้ำ เรียงจากมากไปน้อย
      */
-    public Dashboard dashboard() {
-        RuleContext ctx = ctx();
+    public RecurringSummary recurring() {
         List<Car> all = cars.findAll();
-        LocalDate today = ctx.today();
-        List<Car> open = all.stream().filter(c -> c.getStatus().isOpen()).toList();
-        // Step 1: การ์ดสรุป
-        int overdueActions = 0;
-        int overdueCars = 0;
-        int pending = 0;
-        for (Car c : open) {
-            List<CorrectiveAction> acts = c.currentRound().activeActions().stream().filter(CarQueryService::isOpenAction).toList();
-            long od = acts.stream().filter(a -> isOverdue(c, a, today)).count();
-            overdueActions += (int) od;
-            overdueCars += od > 0 ? 1 : 0;
-            pending += acts.size();
-        }
-        List<OnHoldItem> onHold = onHold();
-        int causeTotal = 0;
-        int causeConfirmed = 0;
-        int effChecked = 0;
-        int effPassed = 0;
-        for (Car c : all) {
-            for (AnalysisRound r : c.getRounds()) {
-                for (Cause cause : r.getCauses()) {
-                    if (cause.getStatus() != CauseStatus.REJECTED) {
-                        causeTotal++;
-                        causeConfirmed += cause.getStatus() == CauseStatus.CONFIRMED ? 1 : 0;
-                    }
-                }
-                for (CorrectiveAction a : r.getActions()) {
-                    Verdict v = CarRules.latestVerdict(a);
-                    if (v == Verdict.PASS || v == Verdict.FAIL) {
-                        effChecked++;
-                        effPassed += v == Verdict.PASS ? 1 : 0;
-                    }
-                }
-            }
-        }
-        DashboardCards cards = new DashboardCards(open.size(), overdueCars, overdueActions, pending,
-                (int) onHold.stream().filter(OnHoldItem::longHold).count(), percent(causeConfirmed, causeTotal),
-                causeConfirmed, causeTotal, percent(effPassed, effChecked), effPassed, effChecked);
-        // Step 2: กราฟตามสถานะ/ความสำคัญ/ทีม/กระบวนการ
-        List<Bucket> byStatus = new ArrayList<>();
-        for (CarStatus st : CarStatus.values()) {
-            long n = all.stream().filter(c -> c.getStatus() == st).count();
-            if (n > 0) {
-                byStatus.add(new Bucket(st.name(), st.thaiLabel(), n));
-            }
-        }
-        List<Bucket> byPriority = new ArrayList<>();
-        for (Priority p : Priority.values()) {
-            byPriority.add(new Bucket(p.name(), p.thaiLabel(), open.stream().filter(c -> c.getPriority() == p).count()));
-        }
-        // Step 3: ปัญหาและสาเหตุที่เกิดซ้ำ (หมวดเดียวกันพบในหลาย CAR)
         Map<String, Set<String>> problemCars = new HashMap<>();
         Map<String, Set<String>> causeCars = new HashMap<>();
         for (Car c : all) {
+            // Step 1: หมวดของปัญหาที่ถูกเลือกในรอบปัจจุบัน
             AnalysisRound r = c.currentRound();
             Set<String> selected = r.latestSelection().map(s -> new HashSet<>(s.selectedCandidateIds())).orElse(new HashSet<>());
             for (ProblemCandidate pc : r.getProblemCandidates()) {
@@ -631,6 +580,7 @@ public class CarQueryService {
                     problemCars.computeIfAbsent(pc.category(), k -> new HashSet<>()).add(c.getId());
                 }
             }
+            // Step 2: หมวดของสาเหตุที่ยืนยันแล้วในทุกรอบ
             for (AnalysisRound rr : c.getRounds()) {
                 for (Cause cause : rr.getCauses()) {
                     if (cause.getStatus() == CauseStatus.CONFIRMED && !isBlank(cause.getCategory())) {
@@ -639,26 +589,8 @@ public class CarQueryService {
                 }
             }
         }
-        // Step 4: ก่อน–หลังของมาตรการ และต้นทุน
-        List<BeforeAfter> ba = new ArrayList<>();
-        List<CostBar> costs = new ArrayList<>();
-        for (Car c : all) {
-            for (AnalysisRound r : c.getRounds()) {
-                for (CorrectiveAction a : r.getActions()) {
-                    Optional<EffectivenessCheck> chk = a.getChecks().stream().filter(x -> x.verdict() != Verdict.PENDING).reduce((x, y) -> y);
-                    if (a.getKpi() != null && chk.isPresent()) {
-                        ba.add(new BeforeAfter(c.getId(), c.getCarCode(), a.getTitle(), a.getKpi().metricName(), a.getKpi().baseline(),
-                                a.getKpi().target(), chk.get().measuredValue(), a.getKpi().comparator(), chk.get().verdict()));
-                    }
-                }
-            }
-            CostSummary cs = CostSummary.of(c.getCostItems());
-            if (cs.copq() > 0 || cs.actionCost() > 0) {
-                costs.add(new CostBar(c.getId(), c.getCarCode(), cs.copq(), cs.actionCost()));
-            }
-        }
-        return new Dashboard(cards, byStatus, byPriority, group(open, Car::getTeam), group(open, Car::getProcess),
-                recurring(problemCars), recurring(causeCars), ba, costs, onHold, alerts(all, ctx, null));
+        // Step 3: เก็บเฉพาะหมวดที่พบมากกว่า 1 CAR
+        return new RecurringSummary(recurring(problemCars), recurring(causeCars));
     }
 
     /**
@@ -874,19 +806,6 @@ public class CarQueryService {
     }
 
     /**
-     * จัดกลุ่มนับจำนวน.
-     *
-     * @param list CAR
-     * @param key  ฟังก์ชันดึงคีย์
-     * @return กลุ่มที่เรียงมาก→น้อย
-     */
-    private static List<Bucket> group(List<Car> list, Function<Car, String> key) {
-        Map<String, Long> m = list.stream().collect(Collectors.groupingBy(c -> Objects.toString(key.apply(c), "(ไม่ระบุ)"), Collectors.counting()));
-        return m.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
-                .map(e -> new Bucket(e.getKey(), e.getKey(), e.getValue())).toList();
-    }
-
-    /**
      * หมวดที่พบในหลาย CAR (ตั้งแต่ 2 ใบ).
      *
      * @param m หมวด → ชุด CAR
@@ -897,17 +816,6 @@ public class CarQueryService {
                 .sorted(Comparator.comparingInt((Map.Entry<String, Set<String>> e) -> e.getValue().size()).reversed()
                         .thenComparing(Map.Entry::getKey))
                 .limit(10).map(e -> new Bucket(e.getKey(), e.getKey(), e.getValue().size())).toList();
-    }
-
-    /**
-     * ร้อยละปัดทศนิยม 1 ตำแหน่ง.
-     *
-     * @param n   ตัวตั้ง
-     * @param d   ตัวหาร
-     * @return ร้อยละ หรือ null ถ้าตัวหารเป็น 0
-     */
-    private static Double percent(int n, int d) {
-        return d == 0 ? null : Math.round(n * 1000.0 / d) / 10.0;
     }
 
     /**

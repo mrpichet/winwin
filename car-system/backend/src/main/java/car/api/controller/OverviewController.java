@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * REST API ภาพรวม: Dashboard, รออนุมัติ, งานของฉัน, การแจ้งเตือน, บทเรียน, ต้นทุน, CAR ที่พักอยู่.
+ * REST API ภาพรวม: รออนุมัติ, งานของฉัน, การแจ้งเตือน, บทเรียน, ต้นทุน, CAR ที่พักอยู่.
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -44,17 +44,6 @@ public class OverviewController {
         this.workflow = workflow;
         this.currentUser = currentUser;
         this.responder = responder;
-    }
-
-    /**
-     * ข้อมูล Dashboard.
-     *
-     * @return Dashboard
-     */
-    @GetMapping("/dashboard")
-    public Views.Dashboard dashboard() {
-        // Step 1: ส่งให้ query service
-        return query.dashboard();
     }
 
     /**

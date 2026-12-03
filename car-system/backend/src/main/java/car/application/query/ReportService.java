@@ -124,10 +124,10 @@ public class ReportService {
                 }
             }
             case "recurring" -> {
-                Dashboard d = query.dashboard();
+                RecurringSummary d = query.recurring();
                 sb.append(Csv.line("ประเภท", "หมวด", "จำนวน CAR"));
-                d.recurringProblems().forEach(b -> sb.append(Csv.line("ปัญหาที่เกิดซ้ำ", b.label(), (long) b.value())));
-                d.recurringCauses().forEach(b -> sb.append(Csv.line("สาเหตุที่เกิดซ้ำ", b.label(), (long) b.value())));
+                d.problems().forEach(b -> sb.append(Csv.line("ปัญหาที่เกิดซ้ำ", b.label(), (long) b.value())));
+                d.causes().forEach(b -> sb.append(Csv.line("สาเหตุที่เกิดซ้ำ", b.label(), (long) b.value())));
             }
             default -> throw new DomainValidationException("type", "ชนิดรายงานต้องเป็นหนึ่งใน " + TYPES);
         }

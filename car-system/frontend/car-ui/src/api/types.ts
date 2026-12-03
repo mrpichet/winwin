@@ -586,31 +586,6 @@ export interface ApprovalItem {
   check: RuleResult;
 }
 
-export interface Bucket {
-  key: string;
-  label: string;
-  value: number;
-}
-
-export interface BeforeAfter {
-  carId: string;
-  carCode: string;
-  actionTitle: string;
-  metricName: string | null;
-  baseline: number | null;
-  target: number | null;
-  measured: number | null;
-  comparator: KpiComparator | null;
-  verdict: Verdict | null;
-}
-
-export interface CostBar {
-  carId: string;
-  carCode: string;
-  copq: number;
-  actionCost: number;
-}
-
 export interface OnHoldItem {
   carId: string;
   carCode: string;
@@ -622,34 +597,6 @@ export interface OnHoldItem {
   expectedReviewDate: string | null;
   reviewOverdue: boolean;
   longHold: boolean;
-}
-
-export interface DashboardCards {
-  openCars: number;
-  overdueCars: number;
-  overdueActions: number;
-  pendingActions: number;
-  longOnHold: number;
-  causeEvidencePercent: number | null;
-  causeConfirmed: number;
-  causeTotal: number;
-  effectivenessPassPercent: number | null;
-  effectivenessPassed: number;
-  effectivenessChecked: number;
-}
-
-export interface Dashboard {
-  cards: DashboardCards;
-  byStatus: Bucket[];
-  byPriority: Bucket[];
-  byTeam: Bucket[];
-  byProcess: Bucket[];
-  recurringProblems: Bucket[];
-  recurringCauses: Bucket[];
-  beforeAfter: BeforeAfter[];
-  costs: CostBar[];
-  onHold: OnHoldItem[];
-  alerts: ActionAlert[];
 }
 
 export interface LessonItem {

@@ -9,7 +9,6 @@ import car.domain.model.Car;
 import car.domain.model.CarLevel;
 import car.domain.model.CarStatus;
 import car.domain.model.CostItem;
-import car.domain.model.KpiComparator;
 import car.domain.model.Priority;
 import car.domain.model.Verdict;
 import car.domain.rules.RuleResult;
@@ -195,34 +194,6 @@ public final class Views {
     }
 
     /**
-     * ข้อมูลก่อน–หลังของมาตรการ.
-     *
-     * @param carId       รหัส CAR
-     * @param carCode     CAR Code
-     * @param actionTitle มาตรการ
-     * @param metricName  ตัวชี้วัด
-     * @param baseline    ค่าก่อน
-     * @param target      เป้าหมาย
-     * @param measured    ค่าหลัง
-     * @param comparator  ตัวเปรียบเทียบ
-     * @param verdict     คำตัดสิน
-     */
-    public record BeforeAfter(String carId, String carCode, String actionTitle, String metricName, Double baseline,
-                              Double target, Double measured, KpiComparator comparator, Verdict verdict) {
-    }
-
-    /**
-     * ต้นทุนต่อ CAR สำหรับกราฟ.
-     *
-     * @param carId      รหัส CAR
-     * @param carCode    CAR Code
-     * @param copq       ต้นทุนปัญหา
-     * @param actionCost ต้นทุนมาตรการ
-     */
-    public record CostBar(String carId, String carCode, double copq, double actionCost) {
-    }
-
-    /**
      * รายการ On Hold.
      *
      * @param carId              รหัส CAR
@@ -242,44 +213,12 @@ public final class Views {
     }
 
     /**
-     * การ์ดสรุปของ Dashboard.
+     * ปัญหาและสาเหตุที่เกิดซ้ำในหลาย CAR (ใช้ในรายงาน recurring).
      *
-     * @param openCars                 CAR ที่เปิดอยู่
-     * @param overdueCars              CAR ที่มี action เกินกำหนด
-     * @param overdueActions           action เกินกำหนด
-     * @param pendingActions           action ค้าง
-     * @param longOnHold               On Hold ค้างนาน
-     * @param causeEvidencePercent     % สาเหตุที่ยืนยันด้วยหลักฐาน (null ถ้าไม่มีสาเหตุ)
-     * @param causeConfirmed           จำนวนสาเหตุที่ยืนยัน
-     * @param causeTotal               จำนวนสาเหตุทั้งหมด (ไม่รวมที่ตัดออก)
-     * @param effectivenessPassPercent % มาตรการที่ผ่านตรวจประสิทธิผล (null ถ้ายังไม่มีผลตรวจ)
-     * @param effectivenessPassed      จำนวนที่ผ่าน
-     * @param effectivenessChecked     จำนวนที่ตัดสินแล้ว
+     * @param problems หมวดปัญหาที่ถูกเลือกในหลาย CAR
+     * @param causes   หมวดสาเหตุที่ยืนยันในหลาย CAR
      */
-    public record DashboardCards(int openCars, int overdueCars, int overdueActions, int pendingActions, int longOnHold,
-                                 Double causeEvidencePercent, int causeConfirmed, int causeTotal,
-                                 Double effectivenessPassPercent, int effectivenessPassed, int effectivenessChecked) {
-    }
-
-    /**
-     * Dashboard.
-     *
-     * @param cards            การ์ดสรุป
-     * @param byStatus         ตามสถานะ
-     * @param byPriority       ตามความรุนแรง/ความสำคัญ
-     * @param byTeam           ตามทีม
-     * @param byProcess        ตามกระบวนการ
-     * @param recurringProblems ปัญหาที่พบในหลาย CAR
-     * @param recurringCauses  หมวดสาเหตุที่พบในหลาย CAR
-     * @param beforeAfter      ก่อน–หลังของมาตรการ
-     * @param costs            ต้นทุนปัญหา vs ต้นทุนมาตรการ
-     * @param onHold           รายการ On Hold
-     * @param alerts           การแจ้งเตือน
-     */
-    public record Dashboard(DashboardCards cards, List<Bucket> byStatus, List<Bucket> byPriority, List<Bucket> byTeam,
-                            List<Bucket> byProcess, List<Bucket> recurringProblems, List<Bucket> recurringCauses,
-                            List<BeforeAfter> beforeAfter, List<CostBar> costs, List<OnHoldItem> onHold,
-                            List<ActionAlert> alerts) {
+    public record RecurringSummary(List<Bucket> problems, List<Bucket> causes) {
     }
 
     /**

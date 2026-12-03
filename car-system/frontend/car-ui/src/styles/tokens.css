@@ -1,0 +1,117 @@
+/*
+ * Design tokens — แหล่งเดียวของสี ฟอนต์ ขนาดตัวอักษร ระยะห่าง มุมโค้ง และเงา
+ *
+ * - สีทุกตัวประกาศ "ครั้งเดียว" ด้วย light-dark(<โหมดสว่าง>, <โหมดมืด>) จึงไม่ต้องคัดลอกชุดสีโหมดมืดซ้ำ
+ *   โหมดถูกเลือกด้วย color-scheme: ตามระบบ (ค่าเริ่มต้น) หรือเลือกเองผ่าน data-theme บน <html>
+ * - คู่สีข้อความ/พื้นหลังทุกคู่ผ่าน WCAG AA (ข้อความปกติ ≥ 4.5:1, ส่วนประกอบ UI/เส้นขอบการ์ด ≥ 3:1)
+ *   ตรวจด้วย src/styles/tokens.test.ts (คำนวณ contrast ratio ตามสูตร WCAG 2.x)
+ * - สีกราฟ series-1/2/3 ผ่านการตรวจ colorblind-safety (validate_palette) ทั้งสองโหมด
+ * - ห้ามใส่ค่าสี/ระยะ/มุมโค้ง/เงาตรง ๆ ใน CSS อื่น ให้อ้างอิงตัวแปรในไฟล์นี้เท่านั้น
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* ---------- สีพื้นผิวและข้อความ ---------- */
+  --bg: light-dark(#f3f5f9, #0f172a);
+  --surface: light-dark(#ffffff, #1e293b);
+  --surface-2: light-dark(#eef2f7, #273449);
+  /* เส้นขอบการ์ด/ช่องกรอก: ≥ 3:1 กับพื้นผิว (WCAG 1.4.11) */
+  --border: light-dark(#808a9c, #6b7a92);
+  /* เส้นแบ่งตกแต่ง (ไม่ใช่ขอบเขตของส่วนควบคุม) */
+  --divider: light-dark(#d5dbe5, #3b4a61);
+  --text: light-dark(#1f2937, #e5e7eb);
+  --text-muted: light-dark(#4b5563, #a8b3c4);
+
+  /* ---------- สีหลักและสถานะ ---------- */
+  --primary: light-dark(#1d4ed8, #60a5fa);
+  --primary-hover: light-dark(#1e40af, #93c5fd);
+  --primary-text: light-dark(#ffffff, #0f172a);
+  --focus: light-dark(#2563eb, #93c5fd);
+  --danger: light-dark(#b91c1c, #fca5a5);
+  --danger-bg: light-dark(#fdecec, #3f1d1d);
+  --warning: light-dark(#92400e, #fcd34d);
+  --warning-bg: light-dark(#fef3c7, #3d2e0b);
+  --success: light-dark(#166534, #86efac);
+  --success-bg: light-dark(#dcfce7, #14321f);
+  --info: light-dark(#1e40af, #93c5fd);
+  --info-bg: light-dark(#dbeafe, #1e3a5f);
+  --neutral-bg: light-dark(#e5e7eb, #334155);
+  --overlay: light-dark(rgb(15 23 42 / 55%), rgb(2 6 23 / 70%));
+
+  /* ---------- สีกราฟ ---------- */
+  --chart-surface: var(--surface);
+  --chart-grid: light-dark(#e5e7eb, #334155);
+  --chart-axis: light-dark(#4b5563, #a8b3c4);
+  --series-1: light-dark(#2563eb, #3b82f6);
+  --series-2: light-dark(#d97706, #d97706);
+  --series-3: light-dark(#0d9488, #0d9488);
+  --series-muted: light-dark(#9ca3af, #64748b);
+  --series-alert: light-dark(#b91c1c, #f87171);
+
+  /* ---------- ฟอนต์และขนาดตัวอักษร ---------- */
+  --font: 'Sarabun', 'Noto Sans Thai', 'Leelawadee UI', 'Tahoma', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'Consolas', monospace;
+  --font-size-base: 15px;
+  --font-size-xs: 0.8rem;
+  --font-size-sm: 0.85rem;
+  --font-size-md: 0.9rem;
+  --font-size-lg: 1.05rem;
+  --font-size-h3: 1rem;
+  --font-size-h2: 1.15rem;
+  --font-size-h1: 1.5rem;
+  --font-size-display: 1.6rem;
+  --font-weight-strong: 600;
+  --font-weight-bold: 700;
+  --line-height: 1.55;
+  --line-height-heading: 1.3;
+  --font-size-print: 12pt;
+  --font-size-chart: 11px;
+  --font-size-chart-message: 13px;
+
+  /* ---------- ระยะห่าง (สเกลเดียวทั้งระบบ) ---------- */
+  --space-0: 0.125rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* ---------- มุมโค้งและเงา ---------- */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-pill: 999px;
+  --shadow: 0 1px 2px light-dark(rgb(15 23 42 / 8%), transparent),
+    0 1px 6px light-dark(rgb(15 23 42 / 6%), transparent);
+  --shadow-raised: 0 4px 16px light-dark(rgb(15 23 42 / 18%), rgb(0 0 0 / 45%));
+
+  /* ---------- อื่น ๆ ---------- */
+  --focus-ring: 3px solid var(--focus);
+  --content-max-width: 1280px;
+}
+
+/* เลือกโหมดเอง (ปุ่มโหมดสี) — ทับค่าตามระบบ */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* พิมพ์: บังคับโทนสว่าง ขาว-ดำ คมชัด */
+@media print {
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f3f4f6;
+    --border: #6b7280;
+    --text: #000000;
+    --text-muted: #374151;
+    --shadow: none;
+  }
+}
