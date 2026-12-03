@@ -8,7 +8,7 @@ car-system/frontend/car-ui/e2e/.data/
 # Runtime data (JSON store and backups)
 data/
 car-system/backend/data/
-car-system/backend/car-api/data/
+car-system/backend/data/
 *.log
 *.tsbuildinfo
 .idea/

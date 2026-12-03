@@ -4,7 +4,11 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <!-- Spring Boot 4.1.2 (released 2026-10-22): latest stable line that supports JDK 25 and is older than two weeks. -->
+    <!--
+        Single Maven project (no multi-module). Layer boundaries (domain / application / infrastructure / api)
+        are now packages under `car`, guarded by ArchitectureTest instead of separate pom.xml files.
+        Spring Boot 4.1.2 (released 2026-10-22): latest stable line supporting JDK 25 that is older than two weeks.
+    -->
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
@@ -12,18 +16,10 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.example.car</groupId>
-    <artifactId>car-backend</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
-    <packaging>pom</packaging>
-    <name>CAR Management System - Backend</name>
-
-    <modules>
-        <module>car-domain</module>
-        <module>car-application</module>
-        <module>car-infrastructure</module>
-        <module>car-api</module>
-    </modules>
+    <groupId>winwin</groupId>
+    <artifactId>car-system</artifactId>
+    <version>2.0.0-SNAPSHOT</version>
+    <name>CAR Management System</name>
 
     <properties>
         <java.version>25</java.version>
@@ -31,44 +27,84 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- The single non-Spring library allowed: Apache Commons Math (statistics). 3.6.1 is the latest stable release. -->
         <commons-math3.version>3.6.1</commons-math3.version>
+        <!-- Location of the built SPA (frontend/car-ui/dist). Copied into the JAR when present. -->
+        <frontend.dist.dir>${project.basedir}/../frontend/car-ui/dist</frontend.dist.dir>
+        <start-class>car.CarSystemApplication</start-class>
     </properties>
 
-    <dependencyManagement>
-        <dependencies>
-            <dependency>
-                <groupId>com.example.car</groupId>
-                <artifactId>car-domain</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.car</groupId>
-                <artifactId>car-application</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.car</groupId>
-                <artifactId>car-infrastructure</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.commons</groupId>
-                <artifactId>commons-math3</artifactId>
-                <version>${commons-math3.version}</version>
-            </dependency>
-        </dependencies>
-    </dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <!-- Allowed exception: Apache Commons Math (t-test, chi-square, correlation, regression). -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-math3</artifactId>
+            <version>${commons-math3.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
 
     <build>
-        <pluginManagement>
-            <plugins>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-surefire-plugin</artifactId>
-                    <configuration>
-                        <argLine>-Duser.timezone=Asia/Bangkok -Dfile.encoding=UTF-8</argLine>
-                    </configuration>
-                </plugin>
-            </plugins>
-        </pluginManagement>
+        <finalName>car-system</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>-Duser.timezone=Asia/Bangkok -Dfile.encoding=UTF-8</argLine>
+                </configuration>
+            </plugin>
+            <!-- Official Apache plugin: copy the built SPA into static resources so one JAR serves UI + API. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-frontend-dist</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/static</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${frontend.dist.dir}</directory>
+                                    <filtering>false</filtering>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
     </build>
 </project>

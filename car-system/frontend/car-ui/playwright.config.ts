@@ -33,7 +33,7 @@ export default defineConfig({
     ? {}
     : {
         webServer: {
-          command: `${java} -jar ../../backend/car-api/target/car-system.jar --server.port=${String(port)} --car.data.file=./e2e/.data/car-data.json`,
+          command: `${java} -jar ../../backend/target/car-system.jar --server.port=${String(port)} --car.data.file=./e2e/.data/car-data.json`,
           url: `http://localhost:${String(port)}/actuator/health`,
           reuseExistingServer: false,
           timeout: 120_000,

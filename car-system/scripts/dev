@@ -13,8 +13,8 @@ if [[ ! -d "$ROOT/frontend/car-ui/node_modules" ]]; then
   (cd "$ROOT/frontend/car-ui" && npm ci)
 fi
 
-# Step 2: เริ่ม backend (ติดตั้งโมดูลภายในก่อน แล้วรัน car-api)
-(cd "$ROOT/backend" && ./mvnw -q -B install -DskipTests && ./mvnw -q -B -pl car-api spring-boot:run) &
+# Step 2: เริ่ม backend (โปรเจกต์ Maven เดียว)
+(cd "$ROOT/backend" && ./mvnw -q -B spring-boot:run) &
 BACKEND_PID=$!
 
 # Step 3: หยุดทุกโปรเซสเมื่อออก

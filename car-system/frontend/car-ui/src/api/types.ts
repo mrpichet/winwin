@@ -1,5 +1,5 @@
 /**
- * ชนิดข้อมูลของ REST API (ตรงกับ docs/api.md และ DTO ของ car-api).
+ * ชนิดข้อมูลของ REST API (ตรงกับ docs/api.md และ DTO ของ backend (car.api.dto)).
  * วันที่เป็นสตริง `YYYY-MM-DD` และวันเวลาเป็น ISO-8601 พร้อม offset
  */
 
