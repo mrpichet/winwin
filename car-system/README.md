@@ -1,6 +1,6 @@
 # ระบบ CAR (Causal Analysis and Resolution)
 
-ระบบบริหารจัดการ CAR สำหรับใช้งานภายในเครือข่ายองค์กร ตั้งแต่บันทึกปัญหา คัดเลือกปัญหาด้วย Pareto วิเคราะห์สาเหตุ วางแผนมาตรการ ตรวจประสิทธิผล ไปจนถึงปิด CAR และติดตามการเกิดซ้ำ
+ระบบบริหารจัดการ CAR สำหรับใช้งานภายในเครือข่ายองค์กร มีสองเส้นทาง: **CAR Flow** (Organization CAR / Project CAR, 9 ขั้น: ขอบเขต → ตารางปัญหา → จัดกลุ่ม → Pareto หรือ chi-square → เลือกปัญหา → สาเหตุราก → ยืนยันสาเหตุ → มาตรการ → ประสิทธิผล) และ **workflow CAR เดิม** ตั้งแต่บันทึกปัญหา คัดเลือกปัญหาด้วย Pareto วิเคราะห์สาเหตุ วางแผนมาตรการ ตรวจประสิทธิผล ไปจนถึงปิด CAR และติดตามการเกิดซ้ำ
 
 > ระบบนี้เป็นเครื่องมือช่วยเก็บหลักฐานและบังคับลำดับการทำงานตามกติกาที่กำหนด ไม่ได้รับรองว่าองค์กรเป็นไปตามมาตรฐานหรือโมเดลกระบวนการใด
 
@@ -21,15 +21,20 @@
 
 ```
 car-system/
-├── backend/                 Maven multi-module (Java 25, Spring Boot 4.1.2)
-│   ├── car-domain/          โมเดล กติกาธุรกิจ (CarRules) เครื่องคำนวณ Pareto/FMEA — Java ล้วน ไม่มี Spring
-│   ├── car-application/     use case ทั้งหมด (CarWorkflowService, CarQueryService, ...) และ port (interface)
-│   ├── car-infrastructure/  ที่เก็บข้อมูลในหน่วยความจำ + JSON snapshot, สถิติ (Apache Commons Math), ข้อมูลตัวอย่าง
-│   └── car-api/             REST API, security, ให้บริการหน้าเว็บ (SPA) จาก JAR เดียว
-├── frontend/car-ui/         Vite + React + TypeScript (CSS และกราฟ SVG เขียนเอง)
+├── backend/                 Maven project เดียว (Java 25, Spring Boot 4.1.2), package ราก `car`
+│   └── src/main/java/car/
+│       ├── domain/          โมเดล กติกา เครื่องคำนวณ, flow/ (CarFlow, ChiSquareTest, FlowValidator, rootcause/) — Java ล้วน
+│       ├── application/     use case (CarWorkflowService, CarFlowService, ...) และ port (interface)
+│       ├── infrastructure/  ที่เก็บข้อมูลในหน่วยความจำ + JSON snapshot (schema v4), seed, สถิติ, llm/
+│       └── api/             REST API, DTO + Jakarta Validation, security, ให้บริการหน้าเว็บ (SPA)
+├── frontend/car-ui/         Vite + React + TypeScript (CSS, ตารางลากคอลัมน์ และกราฟ SVG เขียนเอง)
+│   └── src/styles/tokens.css  design tokens ที่เดียว (สี/ฟอนต์/ระยะ/มุม/เงา, ผ่าน WCAG AA)
 ├── docs/
-│   ├── api.md               สัญญา REST API ทั้งหมด
-│   └── architecture.md      สถาปัตยกรรม ลำดับการแก้ไขข้อมูล การเก็บข้อมูล ความปลอดภัย
+│   ├── api.md               สัญญา REST API ทั้งหมด (รวม /flows)
+│   ├── architecture.md      สถาปัตยกรรม เหตุที่รวมโมดูล ลำดับการแก้ไขข้อมูล ความปลอดภัย
+│   ├── car-flow.md          CAR Flow 9 ขั้น สูตร Pareto/chi-square และ sequence diagram
+│   ├── er-diagram.md        ER diagram (Mermaid) และ migration ของ snapshot
+│   └── code-quality-report.md
 └── scripts/
     ├── build                npm ci && npm run build แล้ว ./mvnw package → JAR เดียว
     └── dev                  รัน backend + Vite dev server พร้อมกัน
@@ -54,7 +59,7 @@ car-system/
 ```bash
 cd car-system
 ./scripts/build                         # npm ci + build หน้าเว็บ แล้ว ./mvnw package (รันเทสต์ backend ด้วย)
-java -jar backend/car-api/target/car-system.jar
+java -jar backend/target/car-system.jar
 # เปิด http://localhost:8080
 ```
 
@@ -97,6 +102,11 @@ cd car-system
 | `CAR_DATA_FILE` | `./data/car-data.json` | ไฟล์ JSON snapshot (เขียนแบบ atomic: เขียนไฟล์ชั่วคราวแล้ว move) |
 | `CAR_DATA_BACKUP_COUNT` | `10` | จำนวนไฟล์สำรองล่าสุดที่เก็บไว้ |
 | `CAR_TIMEZONE` | `Asia/Bangkok` | เขตเวลาของระบบ |
+| `CAR_LLM_ENABLED` | `false` | เปิดตัวสร้างสาเหตุรากด้วย Claude (ขั้นที่ 6 ของ CAR Flow) ต้องตั้ง `ANTHROPIC_API_KEY` ด้วย ถ้าไม่มี key ระบบใช้ตัวสร้างแบบกฎ |
+| `ANTHROPIC_API_KEY` | – | API key (อ่านจาก environment เท่านั้น ห้ามใส่ในไฟล์ตั้งค่า) |
+| `CAR_LLM_MODEL` | `claude-opus-5-5` | รุ่นโมเดล |
+| `CAR_LLM_TIMEOUT_SECONDS` / `CAR_LLM_MAX_RETRIES` | `20` / `1` | timeout และจำนวนครั้งที่ลองใหม่ (เฉพาะข้อผิดพลาดชั่วคราว) แล้วใช้ตัวสร้างแบบกฎแทน |
+| `CAR_LLM_SEND_PROBLEM_DETAILS` | `false` | ส่งรายละเอียดปัญหาให้ LLM (ปิด = ส่งแค่ชื่อหมวดและชื่อปัญหา) ผู้ใช้ต้องติ๊กยินยอมทุกครั้งอยู่แล้ว |
 
 - ไฟล์ข้อมูลมี `schemaVersion` และ migrate อัตโนมัติตอนอ่าน (ไฟล์จาก schema ที่ใหม่กว่าโปรแกรมจะถูกปฏิเสธ ไม่เขียนทับ)
 - วันเวลาใน API เป็น ISO-8601 พร้อม offset หน้าเว็บแสดงตามเวลา Asia/Bangkok และเลือกปี พ.ศ./ค.ศ. ได้ที่หน้าตั้งค่า (ค่าเริ่มต้น พ.ศ.)
@@ -105,15 +115,15 @@ cd car-system
 
 | หน้า | สิ่งที่ทำได้ |
 |---|---|
-| แดชบอร์ด | การ์ดสรุป, กราฟตามสถานะ/ความสำคัญ/ทีม/กระบวนการ (คลิกแท่งเพื่อกรองรายการ), ผลก่อน–หลัง, COPQ, CAR ที่พัก |
-| รายการ CAR | ค้นหา (หน่วงเวลา), กรองตามสถานะ/ความสำคัญ/ทีม/CAR Level/โครงการ/Org Focus/ผู้รับผิดชอบ/เกินกำหนด, แบ่งหน้าฝั่ง server — เงื่อนไขทั้งหมดเก็บใน URL |
+| CAR Flow (Org/Project) | `/flows` รายการ, `/flows/new` สร้าง (ขั้นที่ 1), `/flows/{id}?step=N` ทำขั้นที่ 1–9 พร้อม Stepper — ไปต่อไม่ได้ถ้าข้อมูลขั้นนั้นไม่ครบ ดู [docs/car-flow.md](docs/car-flow.md) |
+| รายการ CAR (หน้าแรก) | ค้นหา (หน่วงเวลา), กรองตามสถานะ/ความสำคัญ/ทีม/CAR Level/โครงการ/Org Focus/ผู้รับผิดชอบ/เกินกำหนด, แบ่งหน้าฝั่ง server — เงื่อนไขทั้งหมดเก็บใน URL |
 | สร้าง CAR | ฟอร์ม 4 ขั้น, บันทึกร่างในเบราว์เซอร์อัตโนมัติ, เตือน CAR ที่อาจซ้ำ |
 | รายละเอียด CAR | แท็บแรก **คัดเลือกปัญหา (Select Problem)**: Problem Collection, ปัญหาที่เสนอ (เพิ่ม/นำเข้า CSV), Pareto, การคัดเลือกและอนุมัติ — ตามด้วยข้อมูลทั่วไป, วิเคราะห์สาเหตุ, มาตรการและประสิทธิผล, ต้นทุนและบทเรียน, ประวัติ/audit |
 | พิมพ์ | `/cars/{id}/print` สรุปทั้งฉบับสำหรับพิมพ์หรือบันทึก PDF ผ่านเบราว์เซอร์ |
 | รออนุมัติ / งานของฉัน | คิวของผู้ทบทวน และมาตรการของผู้ใช้ปัจจุบันพร้อมการแจ้งเตือนใกล้/เกินกำหนด |
 | รายงาน | ดาวน์โหลด CSV 8 ชนิด (UTF-8 BOM เปิดใน Excel ได้ ป้องกัน CSV injection) |
 | หลักฐาน workflow | การอนุมัติทุกขั้น วิธีวิเคราะห์ที่ใช้ ประวัติสถานะ และ audit log ต่อ CAR (ส่งออก CSV ได้) |
-| บทเรียน / ต้นทุน / ตั้งค่า | คลังบทเรียนจาก CAR ที่ปิดแล้ว, COPQ และผลประโยชน์สุทธิ, ผู้ใช้/โครงการ/Org Focus/เกณฑ์ต่าง ๆ |
+| บทเรียน / ต้นทุน / ตั้งค่า | คลังบทเรียนจาก CAR ที่ปิดแล้ว, COPQ และผลประโยชน์สุทธิ, ผู้ใช้ (รวมโครงการที่เป็นสมาชิก)/โครงการ/Org Focus/เกณฑ์ต่าง ๆ |
 
 หลักการของหน้าจอ:
 - **ไม่เขียนกติกาซ้ำในหน้าเว็บ** ปุ่มที่ทำไม่ได้จะถูกปิดพร้อมเหตุผลภาษาไทยจาก backend (`blockers`) และ backend ตรวจซ้ำทุกครั้ง
@@ -168,11 +178,11 @@ curl -s -o /dev/null -w '%{http_code}\n' -b jar.txt -X PUT -H 'Content-Type: app
 
 ## การทดสอบ
 
-| ชุดทดสอบ | คำสั่ง | ผลล่าสุด (1 ธ.ค. 2569) |
+| ชุดทดสอบ | คำสั่ง | ผลล่าสุด (3 ธ.ค. 2569) |
 |---|---|---|
-| Backend (JUnit 6 + MockMvc + HTTP จริง) | `cd backend && ./mvnw test` | ผ่าน 68 เทสต์ — กติกาข้อ 1–16, state machine, Pareto/FMEA/สถิติ, migration, atomic write/backup, concurrency, สถานการณ์ workflow, สัญญา API, cookie/CSRF |
-| Frontend unit (Vitest + Testing Library) | `cd frontend/car-ui && npm test` | ผ่าน 24 เทสต์ — วันที่ (พ.ศ./ค.ศ., เขตเวลา), StatusBadge, Stepper, ChecklistPanel, FmeaTable, API errors, ฟอร์มวิเคราะห์ |
-| E2E (Playwright, ต่อ backend จริง) | `cd frontend/car-ui && npm run e2e` | ผ่าน 6 เทสต์ — วงจรเต็มผ่านหน้าจอ (ร่าง→ปิด), ปุ่มถูกบล็อกพร้อมเหตุผล, ไม่ผ่าน→รอบใหม่, 409 จากสองแท็บ, สลับผู้ใช้, รีเซ็ต |
+| Backend (JUnit 6 + MockMvc + HTTP จริง) | `cd backend && ./mvnw test` | ผ่าน 117 เทสต์ — CAR Flow (chi-square เทียบตำรา/Commons Math, จัดกลุ่ม, ตรวจทุกขั้น, ตัวสร้างสาเหตุแบบกฎและ LLM ที่ mock พร้อม fallback, สิทธิ์ 403, API ครบ 9 ขั้น), ArchitectureTest, กติกาข้อ 1–16, state machine, Pareto/FMEA/สถิติ, migration, atomic write/backup, concurrency, สถานการณ์ workflow, สัญญา API, cookie/CSRF |
+| Frontend unit (Vitest + Testing Library) | `cd frontend/car-ui && npm test` | ผ่าน 45 เทสต์ — ตารางลากคอลัมน์ (เมาส์/แป้นพิมพ์), FlowStepper, การตรวจข้อมูลทุกขั้น, จัดกลุ่ม, แก้ไขสาเหตุ, กราฟ Pareto/chi-square/ก่อน-หลัง, contrast ของ design tokens, วันที่ (พ.ศ./ค.ศ., เขตเวลา), StatusBadge, Stepper, ChecklistPanel, FmeaTable, API errors, ฟอร์มวิเคราะห์ |
+| E2E (Playwright, ต่อ backend จริง) | `cd frontend/car-ui && npm run e2e` | ผ่าน 12 เทสต์ — CAR Flow: Project ครบ 9 ขั้น (ตรวจข้อมูลบล็อก, เหตุผลบังคับ, ลากคอลัมน์, จัดกลุ่มทีละรายการ/เลือกทั้งหมด, แก้ไข+Reset สาเหตุ 3 วิธี), Organization แบบหลายโครงการ (สลับเทคนิคแล้วขั้นที่ 4 เปลี่ยน) และแบบช่วงวันที่, คำเตือน expected < 5, ข้ามขั้นไม่ได้, /dashboard ไม่มีหน้า; ของเดิม: วงจรเต็มผ่านหน้าจอ (ร่าง→ปิด), ปุ่มถูกบล็อกพร้อมเหตุผล, ไม่ผ่าน→รอบใหม่, 409 จากสองแท็บ, สลับผู้ใช้, รีเซ็ต |
 | Typecheck / lint | `npm run typecheck && npm run lint` | ผ่าน (TypeScript strict, ESLint strictTypeChecked, ห้าม `any`) |
 
 E2E ต้อง build JAR ก่อน (`./scripts/build`) แล้ว Playwright จะเปิด JAR ที่พอร์ต 8091 พร้อมไฟล์ข้อมูลแยก (`e2e/.data`) และรีเซ็ตข้อมูลก่อนทุกเทสต์ ตัวแปรที่ใช้ได้: `JAVA_HOME`, `E2E_BASE_URL` (ใช้เซิร์ฟเวอร์ที่รันอยู่แล้ว — ข้อมูลจะถูกรีเซ็ต), `PLAYWRIGHT_CHROMIUM_PATH` (ใช้ Chromium ที่ติดตั้งไว้แล้ว) ถ้ายังไม่มีเบราว์เซอร์ของ Playwright ให้รัน `npx playwright install chromium`
@@ -188,6 +198,7 @@ E2E ต้อง build JAR ก่อน (`./scripts/build`) แล้ว Playwri
 - **Backend (runtime 64 artifact):** Spring Boot 4.1.2 (Spring Framework 7.0.10, Spring Security 7.1.2, Tomcat 11.0.27), Jackson 3.1.7, Hibernate Validator 9.1.5, Apache Commons Math 3.6.1 — ทดสอบด้วย JUnit 6 ผ่าน `spring-boot-starter-test`
 - **Frontend runtime:** react 19.3.1, react-dom 19.3.1, react-router 8.5.1
 - **Frontend dev:** vite 8.3.8, vitest 5.1.0, typescript 6.0.3, eslint 10.15.0, typescript-eslint 8.73.0, @eslint/js 10.0.1, @playwright/test 1.65.1, @testing-library/react 16.3.3, @testing-library/dom 10.4.2, jsdom 31.0.1, @types/react 19.3.0, @types/react-dom 19.3.0
+- **เวอร์ชัน 2 ไม่เพิ่ม dependency ใหม่**: ไลบรารีที่แนะนำในข้อกำหนด (TanStack Table, dnd-kit, Recharts, React Hook Form + Zod, Anthropic Java SDK) ไม่ได้ใช้ — ตารางลากคอลัมน์ใช้ HTML5 drag-and-drop + ปุ่มแป้นพิมพ์, กราฟใช้ SVG เดิม, validation เป็นฟังก์ชัน pure ที่ทดสอบได้, LLM เรียกด้วย JDK `HttpClient` (เลือกโดยผู้ดูแลโปรเจกต์)
 - dependency ที่ขอเพิ่มและได้รับอนุมัติ (devDependency เท่านั้น): jsdom, @types/react, @types/react-dom, typescript-eslint, @eslint/js, @testing-library/dom — ไม่ได้ใช้ jest-dom, user-event, @vitejs/plugin-react, eslint-plugin-react-hooks (ไม่ได้รับอนุมัติ)
 
 ### ผลตรวจ (1 ธ.ค. 2569)
@@ -221,6 +232,7 @@ osv-scanner scan source -r .
 - ไม่มี React Fast Refresh ในโหมดพัฒนา (ดูหัวข้อโหมดพัฒนา)
 - หน้าพิมพ์ใช้ความสามารถพิมพ์/บันทึก PDF ของเบราว์เซอร์ ไม่ได้สร้างไฟล์ PDF ฝั่ง server
 - ทดสอบ E2E บน Chromium เท่านั้น
+- CAR Flow กับ workflow CAR เดิมเป็นสองเส้นทางแยกกัน (ใช้ผู้ใช้/โครงการ/audit ร่วมกัน) ดูเหตุผลใน [docs/code-quality-report.md](docs/code-quality-report.md)
 
 ## แนวทางต่อยอด: auth / ฐานข้อมูลจริง / MCP
 
@@ -231,12 +243,12 @@ osv-scanner scan source -r .
 - ใน `SecurityConfig` เปลี่ยน `permitAll()` เป็น `authenticated()` แล้วเลิกใช้หรือจำกัด dropdown "ทำงานในนามของ" ให้ผู้ดูแลระบบใช้ impersonate พร้อมบันทึก `onBehalfOf`
 
 **ย้ายไปฐานข้อมูลจริง**
-- เขียน implementation ใหม่ของ `CarRepository`, `SettingsRepository`, `AuditLogRepository`, `DataAdminPort` ใน car-infrastructure (เช่น JDBC/JPA) แล้วเปลี่ยน bean ใน `CoreConfig`
+- เขียน implementation ใหม่ของ `CarRepository`, `SettingsRepository`, `AuditLogRepository`, `DataAdminPort` ใน `car.infrastructure` (เช่น JDBC/JPA) แล้วเปลี่ยน bean ใน `CoreConfig`
 - ใช้คอลัมน์ `version` ทำ optimistic locking (`UPDATE ... WHERE id = ? AND version = ?`) — สัญญา 409 ของ API คงเดิม
 - นำเข้าข้อมูลครั้งแรกจากไฟล์ JSON snapshot ปัจจุบัน
 
 **MCP server สำหรับ AI**
-- ประกอบ service จาก car-application ชุดเดียวกับ REST แล้ว implement `CurrentUserService` ที่คืน `Channel.MCP` และ `onBehalfOf` = ผู้ใช้ที่มอบหมายงาน
-- เริ่มจาก tool อ่านอย่างเดียว (รายการ, รายละเอียด, แดชบอร์ด, Pareto)
+- ประกอบ service จาก `car.application` ชุดเดียวกับ REST แล้ว implement `CurrentUserService` ที่คืน `Channel.MCP` และ `onBehalfOf` = ผู้ใช้ที่มอบหมายงาน
+- เริ่มจาก tool อ่านอย่างเดียว (รายการ, รายละเอียด, Pareto, CAR Flow)
 - **AI ทำได้เพียงร่าง** (ร่างสาเหตุ ร่างมาตรการ ร่างสรุปการตัดสินใจ) **ห้ามอนุมัติ** ยืนยันสาเหตุ ทบทวนประสิทธิผล หรือปิด CAR — การตัดสินใจต้องเป็นของคน
 - audit log ต้องบันทึกว่า AI กระทำในนามของผู้ใช้คนใด (`channel = MCP`, `onBehalfOf`) ซึ่งโครงสร้าง audit รองรับแล้ว

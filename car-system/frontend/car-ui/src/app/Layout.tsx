@@ -7,9 +7,9 @@ import { applyTheme, loadTheme, type ThemeMode } from './theme';
 import { useToast } from './toast';
 
 const NAV: { to: string; label: string }[] = [
-  { to: '/', label: 'แดชบอร์ด' },
   { to: '/cars', label: 'รายการ CAR' },
   { to: '/cars/new', label: 'สร้าง CAR' },
+  { to: '/flows', label: 'CAR Flow (Org/Project)' },
   { to: '/approvals', label: 'รออนุมัติ' },
   { to: '/my-actions', label: 'งานของฉัน' },
   { to: '/reports', label: 'รายงาน' },
@@ -95,7 +95,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <ul>
           {NAV.map((n) => (
             <li key={n.to}>
-              <NavLink to={n.to} end={n.to === '/' || n.to === '/cars'}>
+              <NavLink to={n.to} end={n.to === '/cars'}>
                 {n.label}
               </NavLink>
             </li>

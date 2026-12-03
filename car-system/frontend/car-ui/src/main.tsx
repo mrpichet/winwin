@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router';
 import { App } from './app/App';
 import { SessionProvider } from './app/session';
 import { ToastProvider } from './app/toast';
+import './styles/tokens.css';
 import './styles/app.css';
 
 /**

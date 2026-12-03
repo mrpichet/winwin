@@ -34,7 +34,8 @@ export default defineConfig(() => {
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
-      css: false,
+      // CSS ไม่ถูกประมวลผลในการทดสอบ ยกเว้น tokens.css (ใช้ตรวจ contrast ใน tokens.test.ts)
+      css: { include: [/tokens\.css/] },
     },
   };
 });

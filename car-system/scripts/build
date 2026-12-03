@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # สร้าง JAR เดียวที่รวม REST API และหน้าเว็บ (SPA)
 #   1) frontend: npm ci (ติดตั้งตาม package-lock.json แบบตรงตัว) แล้ว npm run build -> frontend/car-ui/dist
-#   2) backend : ./mvnw package -> คัดลอก dist เข้า static/ ของ car-api แล้วได้ backend/car-api/target/car-system.jar
+#   2) backend : ./mvnw package -> คัดลอก dist เข้า static/ แล้วได้ backend/target/car-system.jar
 # ตัวเลือก: SKIP_TESTS=1 เพื่อข้ามการรันเทสต์ของ Maven
 set -euo pipefail
 
@@ -33,5 +33,5 @@ if [[ "${SKIP_TESTS:-0}" == "1" ]]; then
 fi
 (cd "$ROOT/backend" && ./mvnw "${MVN_ARGS[@]}")
 
-echo "==> เสร็จแล้ว: $ROOT/backend/car-api/target/car-system.jar"
-echo "    รันด้วย: java -jar backend/car-api/target/car-system.jar  แล้วเปิด http://localhost:8080"
+echo "==> เสร็จแล้ว: $ROOT/backend/target/car-system.jar"
+echo "    รันด้วย: java -jar backend/target/car-system.jar  แล้วเปิด http://localhost:8080"

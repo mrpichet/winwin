@@ -18,10 +18,11 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 120_000,
+  timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: [['list']],
   use: {
+    headless: true,
     baseURL: external ?? `http://localhost:${String(port)}`,
     locale: 'th-TH',
     timezoneId: 'Asia/Bangkok',
@@ -33,7 +34,7 @@ export default defineConfig({
     ? {}
     : {
         webServer: {
-          command: `${java} -jar ../../backend/car-api/target/car-system.jar --server.port=${String(port)} --car.data.file=./e2e/.data/car-data.json`,
+          command: `${java} -jar ../../backend/target/car-system.jar --server.port=${String(port)} --car.data.file=./e2e/.data/car-data.json`,
           url: `http://localhost:${String(port)}/actuator/health`,
           reuseExistingServer: false,
           timeout: 120_000,

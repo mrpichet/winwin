@@ -193,7 +193,7 @@ export function SettingsPage() {
       <section className="card">
         <div className="section-head">
           <h2>ผู้ใช้</h2>
-          <button type="button" className="btn" onClick={() => { setUser({ id: '', name: '', email: '', roles: ['REPORTER'], team: null, active: true }); }}>
+          <button type="button" className="btn" onClick={() => { setUser({ id: '', name: '', email: '', roles: ['REPORTER'], team: null, active: true, projects: [] }); }}>
             + เพิ่มผู้ใช้
           </button>
         </div>
@@ -372,6 +372,24 @@ export function SettingsPage() {
                   {ROLE_LABEL[r]}
                 </label>
               ))}
+            </fieldset>
+            <fieldset>
+              <legend>โครงการที่เป็นสมาชิก (ใช้กับสิทธิ์ Project CAR ใน CAR Flow)</legend>
+              {data.projects.map((p) => {
+                const mine = user.projects ?? [];
+                return (
+                  <label key={p.code} className="check">
+                    <input
+                      type="checkbox"
+                      checked={mine.includes(p.code)}
+                      onChange={() => {
+                        setUser({ ...user, projects: mine.includes(p.code) ? mine.filter((x) => x !== p.code) : [...mine, p.code] });
+                      }}
+                    />
+                    {p.code} · {p.name}
+                  </label>
+                );
+              })}
             </fieldset>
             <label className="check">
               <input type="checkbox" checked={user.active} onChange={(e) => { setUser({ ...user, active: e.target.checked }); }} />

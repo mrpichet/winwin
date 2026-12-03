@@ -13,7 +13,6 @@ import type {
   CarStatus,
   CostType,
   CostView,
-  Dashboard,
   Decision,
   DuplicateCandidate,
   EvidenceInput,
@@ -540,16 +539,7 @@ export const carApi = {
     download(`/cars/${encodeURIComponent(id)}/workflow-evidence/export`, undefined, `workflow-evidence-${id}.csv`),
 };
 
-/* ===================== ภาพรวม/อนุมัติ/รายงาน ===================== */
-
-/**
- * ข้อมูล Dashboard.
- * @returns Dashboard
- */
-export function getDashboard(): Promise<Dashboard> {
-  // Step 1: GET /dashboard
-  return request<Dashboard>('/dashboard');
-}
+/* ===================== อนุมัติ/รายงาน ===================== */
 
 /**
  * รายการรออนุมัติ.

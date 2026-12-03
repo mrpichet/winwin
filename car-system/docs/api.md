@@ -1,13 +1,13 @@
 # สัญญา REST API — ระบบ CAR (Causal Analysis and Resolution)
 
-เอกสารนี้คือสัญญาระหว่าง frontend (car-ui) กับ backend (car-api) และเป็นฐานสำหรับ MCP server ในอนาคต
+เอกสารนี้คือสัญญาระหว่าง frontend (car-ui) กับ backend (`car.api` ใน car-system.jar) และเป็นฐานสำหรับ MCP server ในอนาคต
 
 - **Base URL:** `/api/v1` (same-origin; ไม่เปิด CORS)
 - **รูปแบบข้อมูล:** JSON UTF-8; วันที่ `YYYY-MM-DD`; วันเวลาเป็น ISO-8601 พร้อม offset เช่น `2026-12-01T10:15:00+07:00`
 - **การยืนยันตัวตน:** ไม่มี. ผู้ใช้เลือก "ทำงานในนามของ" ด้วย `PUT /session/actor` ระบบเก็บไว้ใน HTTP session (cookie `CARSESSION`, HttpOnly, SameSite=Lax)
 - **CSRF:** ทุกคำขอ `POST/PUT/DELETE` ต้องส่ง header `X-XSRF-TOKEN` ที่มีค่าเท่ากับ cookie `XSRF-TOKEN` (ได้จาก `GET /session`)
 - **ช่องทาง (audit log):** frontend ส่ง header `X-Client-Channel: UI` ถ้าไม่ส่ง ระบบบันทึกเป็น `API` (ค่า `MCP` สงวนไว้ ไม่รับจาก header)
-- **Optimistic concurrency:** ทุกคำขอที่แก้ไข CAR ต้องส่ง `version` ล่าสุดของ CAR (ใน body; สำหรับ `DELETE` ส่งเป็น query `?version=`) ถ้าไม่ตรงได้ `409`
+- **Optimistic concurrency:** ทุกคำขอที่แก้ไข CAR หรือ CAR Flow ต้องส่ง `version` ล่าสุด (ใน body; สำหรับ `DELETE` ส่งเป็น query `?version=`) ถ้าไม่ตรงได้ `409`
 
 ## 1. รูปแบบข้อผิดพลาด (RFC 9457 ProblemDetail)
 
@@ -17,7 +17,8 @@ Content-Type: `application/problem+json` ทุกกรณีมีฟิลด
 |---|---|---|---|
 | 400 | `validation` | `errors: [{field, message}]` | ข้อมูลไม่ผ่านการตรวจ (Bean Validation หรือ domain) |
 | 400 | `malformed` | `errors: [{field, message}]` | JSON อ่านไม่ได้ / ชนิดข้อมูลผิด / ขาดพารามิเตอร์ |
-| 403 | – | – | ไม่มีหรือผิด CSRF token |
+| 403 | – | – | ไม่มีหรือผิด CSRF token (ตอบโดย Spring Security) |
+| 403 | `forbidden` | – | ผู้กระทำไม่มีสิทธิ์ดู/แก้ไข CAR Flow ระดับนั้น (Organization/Project) |
 | 404 | `not-found` | – | ไม่พบ CAR / ข้อมูลย่อย / เส้นทาง API |
 | 409 | `version-conflict` | `currentVersion` | ข้อมูลถูกแก้ไขโดยผู้อื่น ให้โหลดใหม่ |
 | 422 | `business-rule` | `blockers: [..]`, `warnings: [..]` | ผิดกฎธุรกิจ (ข้อความภาษาไทยจาก Rules Engine) |
@@ -159,11 +160,12 @@ Content-Type: `application/problem+json` ทุกกรณีมีฟิลด
 | POST | `/cars/{id}/actions/{actionId}/effectiveness-checks` | `{version, measuredValue, sampleSize, dataSource, sameDefinition, comment, evidence}` |
 | POST | `/cars/{id}/effectiveness-checks/{checkId}/review` | `{version, verdict: PASS|FAIL, comment}` (PASS ทั้งที่ค่าไม่ถึงเกณฑ์ต้องมีความเห็น) |
 
-## 9. ภาพรวม อนุมัติ รายงาน
+## 9. อนุมัติ รายงาน
+
+> `GET /dashboard` ถูกถอดออกในเวอร์ชัน 2 (ตอบ 404) — ข้อมูลสรุปที่ยังต้องใช้ย้ายไปอยู่ในรายงาน `recurring`
 
 | Method | Path | หมายเหตุ |
 |---|---|---|
-| GET | `/dashboard` | การ์ดสรุป + กราฟ (byStatus, byPriority, byTeam, byProcess, recurring, beforeAfter, costs, onHold, alerts) |
 | GET | `/approvals` | รายการรออนุมัติทุกชนิด พร้อม `check` (ผลตรวจกฎสำหรับผู้กระทำปัจจุบัน) |
 | POST | `/approvals/decisions` | `{type, carId, version, targetId?, decision: APPROVE|RETURN|PASS|FAIL, comment?, approvedDate?, evidence?}` |
 | GET | `/my-actions` | มาตรการของผู้กระทำปัจจุบัน |
@@ -189,7 +191,62 @@ Content-Type: `application/problem+json` ทุกกรณีมีฟิลด
 | GET | `/users?activeOnly=true` | |
 | POST | `/seed/reset` | รีเซ็ตเป็นข้อมูลตัวอย่าง — backend สำรองไฟล์ก่อนเสมอ ตอบ `{backup, message}` |
 
-## 11. ตัวอย่าง cURL
+## 11. CAR Flow (Organization / Project CAR)
+
+รายละเอียดขั้นตอน สูตร และ sequence diagram อยู่ใน [car-flow.md](car-flow.md) ทุกคำขอแก้ไขตอบ `FlowDetailResponse` ล่าสุด
+
+| Method | Path | Body | ขั้น |
+|---|---|---|---|
+| GET | `/flows` | – | รายการที่ผู้กระทำดูได้: `[{id, code, title, level, scopeLabel, completedStep, updatedAt}]` |
+| POST | `/flows` | `{title, level: ORGANIZATION|PROJECT, mode: PROJECTS|DATE_RANGE, projectCodes[], from?, to?, technique: PARETO|HYPOTHESIS}` → **201** | 1 |
+| GET | `/flows/{id}` | – | – |
+| PUT | `/flows/{id}/scope` | เหมือน POST + `version` | 1 |
+| PUT | `/flows/{id}/problems` | `{version, problems: [{id, name, category, projectCode, description?, frequency, weight}], columnOrder[]}` | 2 |
+| POST | `/flows/{id}/groups/suggest` | – (ไม่บันทึก) → `[{id, name, problemIds[], origin: SYSTEM}]` | 3 |
+| PUT | `/flows/{id}/groups` | `{version, groups: [{id, name, problemIds[], origin}]}` | 3 |
+| PUT | `/flows/{id}/calculation` | `{version, technique, alpha: 0.01|0.05|0.1, weights: {groupId: 1–10}}` | 4 |
+| PUT | `/flows/{id}/selection` | `{version, groupId, reason?}` (บังคับ `reason` เมื่อไม่ตรงกับ `analysis.recommendedGroupId`) | 5 |
+| POST | `/flows/{id}/root-cause/generate` | `{version, method: FISHBONE|FIVE_WHYS|FMEA, useLlm, llmConsent}` | 6 |
+| PUT | `/flows/{id}/root-cause` | `{version, analysis: {method, items: [RootCauseItem]}}` (`source` ที่ส่งมาถูกละทิ้ง ระบบกำหนดเอง) | 6 |
+| POST | `/flows/{id}/root-cause/reset` | `{version}` → `current` = `system` | 6 |
+| PUT | `/flows/{id}/causes` | `{version, causes: [{id, text, kind: OCCURRENCE|ESCAPE, rootCauseItemId?}]}` | 7 |
+| PUT | `/flows/{id}/actions` | `{version, actions: [{id, title, details, ownerId, dueDate, causeIds[]}], confirm: true}` | 8 |
+| PUT | `/flows/{id}/effectiveness` | `{version, measures: [{id, metric, before, after, lowerIsBetter}], checkedOn, conclusion?}` | 9 |
+
+`RootCauseItem` เป็นรูปแบบเรียบเดียวกันทุกวิธี (ช่องที่ไม่เกี่ยวเป็น `null`):
+`{id, source, category (6M), cause, level, question, answer, failureMode, effect, severity, occurrence, detection, rpn}`
+
+`FlowDetailResponse` (ฟิลด์หลัก):
+
+```json
+{
+  "id": "flow-…", "code": "FLOW-2026-0002", "title": "…", "level": "PROJECT",
+  "scope": {"level": "PROJECT", "mode": "PROJECTS", "projectCodes": ["PRJ-ALPHA"], "from": null, "to": null},
+  "technique": "HYPOTHESIS", "alpha": 0.05,
+  "problems": [ … ], "columnOrder": ["id", "name", "category", "projectCode", "description", "frequency", "weight"],
+  "groups": [ … ], "weights": {"g-1": 3.0},
+  "analysis": {
+    "technique": "HYPOTHESIS",
+    "scores": [{"groupId": "g-1", "name": "Testing", "frequency": 17, "weight": 3.0, "score": 51.0}],
+    "pareto": null,
+    "chiSquare": {"alpha": 0.05, "rows": [{"groupId": "g-1", "name": "Testing", "observed": 17, "expected": 10.4, "residual": 2.05, "significant": true}],
+                  "chiSquare": 9.81, "degreesOfFreedom": 4, "pValue": 0.0438, "criticalResidual": 1.96,
+                  "rejectH0": true, "testable": true, "conclusion": "ปฏิเสธ H0 …", "warnings": []},
+    "recommendedGroupId": "g-1", "recommendationReason": "…"
+  },
+  "selection": {"groupId": "g-1", "recommendedGroupId": "g-1", "followsResult": true, "reason": null},
+  "rootCause": {"system": {"method": "FISHBONE", "items": [ … ]}, "current": { … }, "generator": "SYSTEM_RULE", "note": null, "generatedAt": "…"},
+  "causes": [ … ], "actions": [ … ], "actionsConfirmed": true,
+  "proposal": {"problemName": "Testing", "frequency": 17, "score": 51.0, "causes": [ … ], "actions": [ … ], "lastDueDate": "2027-01-15"},
+  "effectiveness": {"measures": [{"id": "m-1", "metric": "…", "before": 8, "after": 3, "lowerIsBetter": true, "improved": true, "changePercent": 62.5}],
+                    "checkedOn": "2026-12-01", "conclusion": "…", "effective": true},
+  "completedStep": 9, "version": 12, "canEdit": true, "llmAvailable": false
+}
+```
+
+ข้อผิดพลาดที่พบบ่อย: 400 `validation` (กติกาของขั้น เช่น `errors[0].field = "reason"`), 400 `validation` ที่ `errors[0].field = "step"` (ข้ามขั้น: "กรุณาทำขั้นที่ N … ก่อน"), 403 `forbidden`, 404 `not-found`, 409 `version-conflict`
+
+## 12. ตัวอย่าง cURL
 
 ```bash
 B=http://localhost:8080/api/v1

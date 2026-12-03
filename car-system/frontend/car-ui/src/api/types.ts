@@ -1,5 +1,5 @@
 /**
- * ชนิดข้อมูลของ REST API (ตรงกับ docs/api.md และ DTO ของ car-api).
+ * ชนิดข้อมูลของ REST API (ตรงกับ docs/api.md และ DTO ของ backend (car.api.dto)).
  * วันที่เป็นสตริง `YYYY-MM-DD` และวันเวลาเป็น ISO-8601 พร้อม offset
  */
 
@@ -43,6 +43,8 @@ export interface User {
   team: string | null;
   active: boolean;
   reviewer?: boolean;
+  /** รหัสโครงการที่เป็นสมาชิก (สิทธิ์ระดับโครงการของ CAR Flow) */
+  projects?: string[];
 }
 
 export interface Project {
@@ -586,31 +588,6 @@ export interface ApprovalItem {
   check: RuleResult;
 }
 
-export interface Bucket {
-  key: string;
-  label: string;
-  value: number;
-}
-
-export interface BeforeAfter {
-  carId: string;
-  carCode: string;
-  actionTitle: string;
-  metricName: string | null;
-  baseline: number | null;
-  target: number | null;
-  measured: number | null;
-  comparator: KpiComparator | null;
-  verdict: Verdict | null;
-}
-
-export interface CostBar {
-  carId: string;
-  carCode: string;
-  copq: number;
-  actionCost: number;
-}
-
 export interface OnHoldItem {
   carId: string;
   carCode: string;
@@ -622,34 +599,6 @@ export interface OnHoldItem {
   expectedReviewDate: string | null;
   reviewOverdue: boolean;
   longHold: boolean;
-}
-
-export interface DashboardCards {
-  openCars: number;
-  overdueCars: number;
-  overdueActions: number;
-  pendingActions: number;
-  longOnHold: number;
-  causeEvidencePercent: number | null;
-  causeConfirmed: number;
-  causeTotal: number;
-  effectivenessPassPercent: number | null;
-  effectivenessPassed: number;
-  effectivenessChecked: number;
-}
-
-export interface Dashboard {
-  cards: DashboardCards;
-  byStatus: Bucket[];
-  byPriority: Bucket[];
-  byTeam: Bucket[];
-  byProcess: Bucket[];
-  recurringProblems: Bucket[];
-  recurringCauses: Bucket[];
-  beforeAfter: BeforeAfter[];
-  costs: CostBar[];
-  onHold: OnHoldItem[];
-  alerts: ActionAlert[];
 }
 
 export interface LessonItem {
