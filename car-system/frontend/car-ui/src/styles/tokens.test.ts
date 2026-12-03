@@ -71,6 +71,8 @@ const UI_PAIRS: [string, string][] = [
   ['series-2', 'surface'],
   ['series-3', 'surface'],
   ['series-alert', 'surface'],
+  ['series-muted', 'surface'],
+  ['chart-axis', 'surface'],
 ];
 
 describe('design tokens: WCAG AA contrast', () => {

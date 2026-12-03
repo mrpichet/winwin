@@ -11,6 +11,7 @@ import { ReportsPage } from '../features/reports/ReportsPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { WorkflowEvidencePage } from '../features/workflow/WorkflowEvidencePage';
 import { EmptyState } from '../components/States';
+import { FlowDetailPage, FlowListPage, NewFlowPage } from '../features/flow/FlowPages';
 import { Layout } from './Layout';
 
 /**
@@ -32,6 +33,9 @@ export function App() {
               <Route path="/cars" element={<CarListPage />} />
               <Route path="/cars/new" element={<NewCarPage />} />
               <Route path="/cars/:id" element={<CarDetailPage />} />
+              <Route path="/flows" element={<FlowListPage />} />
+              <Route path="/flows/new" element={<NewFlowPage />} />
+              <Route path="/flows/:id" element={<FlowDetailPage />} />
               <Route path="/approvals" element={<ApprovalsPage />} />
               <Route path="/my-actions" element={<MyActionsPage />} />
               <Route path="/reports" element={<ReportsPage />} />

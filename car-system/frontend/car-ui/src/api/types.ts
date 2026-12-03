@@ -43,6 +43,8 @@ export interface User {
   team: string | null;
   active: boolean;
   reviewer?: boolean;
+  /** รหัสโครงการที่เป็นสมาชิก (สิทธิ์ระดับโครงการของ CAR Flow) */
+  projects?: string[];
 }
 
 export interface Project {

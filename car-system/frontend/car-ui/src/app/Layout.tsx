@@ -9,6 +9,7 @@ import { useToast } from './toast';
 const NAV: { to: string; label: string }[] = [
   { to: '/cars', label: 'รายการ CAR' },
   { to: '/cars/new', label: 'สร้าง CAR' },
+  { to: '/flows', label: 'CAR Flow (Org/Project)' },
   { to: '/approvals', label: 'รออนุมัติ' },
   { to: '/my-actions', label: 'งานของฉัน' },
   { to: '/reports', label: 'รายงาน' },
