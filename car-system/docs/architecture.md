@@ -2,44 +2,56 @@
 
 ## ภาพรวม
 
-```
-┌──────────────────────────┐   same-origin /api/v1    ┌──────────────────────────────────────────┐
-│ car-ui (React + Vite)    │ ───────────────────────▶ │ car-api (Spring Boot, JAR เดียว)         │
-│  - ไม่มีกฎธุรกิจ           │  JSON + CSRF header      │  Controller → DTO → Application service │
-│  - แสดง blockers จาก API  │ ◀─────────────────────── │  ProblemDetail, Security, SPA fallback  │
-└──────────────────────────┘                          └───────────────┬──────────────────────────┘
-                                                                       │ เรียกผ่าน interface (port)
-                                     ┌─────────────────────────────────▼─────────────────────────┐
-                                     │ car-application                                            │
-                                     │  CarWorkflowService (จุดแก้ไขเดียว) · CarQueryService      │
-                                     │  SettingsService · AnalysisMethodService · ReportService   │
-                                     │  ports: CarRepository, SettingsRepository, AuditLog,       │
-                                     │         CurrentUserService, DataAdminPort                  │
-                                     └───────────────┬───────────────────────────┬────────────────┘
-                                                     │ ใช้                        │ implement
-                              ┌──────────────────────▼─────────┐   ┌──────────────▼──────────────────┐
-                              │ car-domain (Java ล้วน)          │   │ car-infrastructure               │
-                              │  entities/records/enums        │   │  InMemoryCarRepository (RWLock)  │
-                              │  CarRules, CarStateMachine     │   │  SnapshotFile (atomic, backup)   │
-                              │  Pareto/FMEA/ODC/Cost calc     │   │  SnapshotMigrator (schemaVersion)│
-                              │  StatisticsService (interface) │   │  CommonsMathStatisticsService    │
-                              └────────────────────────────────┘   │  SeedData                        │
-                                                                    └──────────────────────────────────┘
+Backend เป็น **Maven project เดียว** (`backend/pom.xml`, artifact `car-system`) แบ่งชั้นด้วย package ใต้ `car` และใช้ `ArchitectureTest` บังคับทิศทางการพึ่งพา
+
+```mermaid
+flowchart LR
+    UI["car-ui (React + Vite)<br/>ตรวจข้อมูลเบื้องต้น แสดง blockers/errors จาก API"]
+    subgraph JAR["car-system.jar (Spring Boot 4.1.2, Java 25)"]
+        API["car.api<br/>Controller · DTO + Jakarta Validation<br/>ProblemDetail · Security · SPA"]
+        APP["car.application<br/>CarWorkflowService · CarFlowService<br/>Query/Report/Settings services · ports"]
+        DOM["car.domain (Java ล้วน)<br/>model · rules · calc<br/>flow (CarFlow, ChiSquareTest, FlowValidator, rootcause)"]
+        INF["car.infrastructure<br/>InMemoryCarRepository + JSON snapshot<br/>SnapshotMigrator v4 · seed · stats · llm"]
+    end
+    UI -- "same-origin /api/v1 + CSRF" --> API
+    API --> APP --> DOM
+    INF -. implements ports .-> APP
+    INF --> DOM
 ```
 
-กฎการพึ่งพา: `domain ← application ← infrastructure ← api` (ลูกศรชี้ไปยังสิ่งที่ถูกพึ่งพา)
-`car-domain` ไม่มี dependency ภายนอก (ไม่มี Spring, ไม่มี Jackson annotation) — mapping JSON ทำด้วย mix-in ใน infrastructure
+กฎการพึ่งพา (ตรวจโดย `ArchitectureTest` ซึ่งสแกน import ของทุกไฟล์):
 
-## โมดูล
+| ชั้น (package) | ห้าม import |
+|---|---|
+| `car.domain` | Spring, Jackson, `jakarta.*`, `car.application`, `car.infrastructure`, `car.api` |
+| `car.application` | Spring, `car.infrastructure`, `car.api` |
+| `car.infrastructure` | `car.api` |
 
-| โมดูล | หน้าที่ | Dependency หลัก |
-|---|---|---|
-| car-domain | Entity, value object (record), enum, sealed interface `AnalysisData`, Rules Engine (`CarRules.canTransition` คืน `RuleResult(allowed, blockers, warnings)`), เครื่องคำนวณ | JDK เท่านั้น (+JUnit สำหรับทดสอบ) |
-| car-application | Use case: `CarWorkflowService` เป็นจุดเดียวที่เปลี่ยนแปลง CAR (ตรวจผู้กระทำ → ตรวจข้อมูล → Rules → บันทึกแบบ optimistic → audit log พร้อมช่องทาง), query/report services, ports | car-domain |
-| car-infrastructure | ที่เก็บข้อมูลในหน่วยความจำ + JSON snapshot, migration, backup, สถิติ (Apache Commons Math), seed | car-application, Jackson, commons-math3 |
-| car-api | REST, DTO record, mapper, ProblemDetail, Spring Security, session actor, ให้บริการ SPA | Spring Boot starters (webmvc, validation, actuator, security) |
+`car.domain` ไม่มี dependency ภายนอก (mapping JSON ทำด้วย mix-in ใน infrastructure) chi-square จึงเขียนด้วย Java ล้วน และทดสอบเทียบกับ Apache Commons Math ที่ใช้อยู่แล้วใน infrastructure
 
-## ลำดับการแก้ไขข้อมูล (เช่น เปลี่ยนสถานะ)
+## โครงสร้างเดิม และเหตุที่เปลี่ยน
+
+เวอร์ชัน 1 เป็น Maven multi-module: `car-domain`, `car-application`, `car-infrastructure`, `car-api` แต่ละโมดูลมี `pom.xml` และ `src/main/java` ของตัวเอง เพราะใน Maven หนึ่งโมดูลคือหนึ่ง artifact ที่ build แยกกัน จึงต้องมีไฟล์ build และโฟลเดอร์ source ของตัวเอง ข้อดีคือ compiler กันการ import ข้ามชั้นได้ ข้อเสียคือต้องดูแล pom 5 ไฟล์ (รวม parent) และโฟลเดอร์ซ้ำ ๆ ในขณะที่ระบบ deploy เป็น JAR เดียวและไม่มีใครใช้โมดูลแยก package ยังเป็น `com.example.car.*` ซึ่ง `com.example` ไม่มีความหมาย
+
+เวอร์ชัน 2 รวมเป็นโปรเจกต์เดียว (ย้ายไฟล์ด้วย `git mv` เพื่อเก็บประวัติ), เปลี่ยน package เป็น `car.domain|application|infrastructure|api` และย้ายการกันข้ามชั้นไปไว้ใน `ArchitectureTest` แทน (ตรวจ `grep -r "com.example"` แล้วไม่พบ)
+
+## Package
+
+| Package | หน้าที่ |
+|---|---|
+| `car.domain.model`, `.rules`, `.calc` | CAR workflow เดิม: entity/record/enum, `CarRules`, `CarStateMachine`, Pareto/FMEA/ODC/Cost |
+| `car.domain.flow` | CAR Flow: `CarFlow` (record + Builder), `FlowScope`, `FlowValidator`, `FlowAccessPolicy`, `ProblemGrouper`, `FlowAnalyzer`, `ChiSquareTest` |
+| `car.domain.flow.rootcause` | sealed `RootCauseAnalysis` / `RootCauseItem` (Fishbone/5 Whys/FMEA), `RootCauseGenerator`, `RuleBasedRootCauseGenerator`, `RootCauseSchema`, `RootCauseMerger` |
+| `car.application.service`, `.query`, `.command`, `.support`, `.port` | use case ของ CAR เดิม, ports (`CarRepository`, `FlowRepository`, `ProblemRecordRepository`, ...) |
+| `car.application.flow` | `CarFlowService` (จุดแก้ไขเดียวของ CAR Flow), `FlowCommands`, `FlowViews`, `FallbackRootCauseGenerator` |
+| `car.infrastructure.store` | `InMemoryCarRepository`, `SnapshotFile`, `SnapshotMigrator`, `JsonMappers` |
+| `car.infrastructure.llm` | `LlmRootCauseGenerator`, `LlmTransport`, `JdkHttpLlmTransport` |
+| `car.infrastructure.seed`, `.stats` | ข้อมูลตัวอย่าง (`SeedData`, `FlowSeed`), `CommonsMathStatisticsService` |
+| `car.api.*` | `controller` (รวม `FlowController`), `dto` (รวม `FlowDtos`), `config` (`CoreConfig`, `FlowConfig`), `security`, `web` |
+
+## ลำดับการแก้ไขข้อมูล (CAR เดิม เช่น เปลี่ยนสถานะ)
+
+CAR Flow ใช้ลำดับเดียวกัน (ผู้กระทำ → สิทธิ์ → version → ขั้นที่ไปถึงได้ → ตรวจข้อมูล → บันทึก → audit) ดู sequence diagram ใน [car-flow.md](car-flow.md)
 
 1. Controller รับ `TransitionBody` (Bean Validation: ต้องมี `version`, `target`)
 2. `CarWorkflowService.transition()` → `MutationSupport.mutate()`
@@ -56,7 +68,7 @@
 - ข้อมูลทั้งหมดอยู่ในหน่วยความจำหลัง interface (`CarRepository` ฯลฯ) ป้องกันด้วย `ReentrantReadWriteLock`; อ่านคืน deep copy เสมอ
 - ทุกการแก้ไขเขียน snapshot JSON (Jackson) แบบ atomic: เขียนไฟล์ชั่วคราวในโฟลเดอร์เดียวกัน → `ATOMIC_MOVE`
 - ก่อนเขียนทับ สำรองไฟล์เดิมไปที่ `backups/` และเก็บล่าสุด N ไฟล์ (`car.data.backup-count`)
-- `schemaVersion` (ปัจจุบัน 3) — ตอนอ่าน `SnapshotMigrator` ย้ายข้อมูลทีละขั้น (v1→v2→v3) และสำรองไฟล์เดิมด้วย tag `migrate-vN`
+- `schemaVersion` (ปัจจุบัน 4) — ตอนอ่าน `SnapshotMigrator` ย้ายข้อมูลทีละขั้น (v1→v2→v3→v4) และสำรองไฟล์เดิมด้วย tag `migrate-vN` (รายละเอียด v4 และ ER diagram ใน [er-diagram.md](er-diagram.md))
 - `POST /seed/reset` สำรองไฟล์ (tag `before-reset`) แล้วโหลดข้อมูลตัวอย่าง
 
 ## ความปลอดภัย (ภายในเครือข่ายเท่านั้น)
@@ -65,6 +77,8 @@
 - CSRF แบบ cookie-to-header (`XSRF-TOKEN` → `X-XSRF-TOKEN`), CSP `script-src 'self'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, ไม่เปิด CORS
 - Session cookie HttpOnly + SameSite=Lax; actuator เปิดเฉพาะ `health`
 - ลิงก์หลักฐานรับเฉพาะ http/https; CSV export ป้องกัน formula injection
+- CAR Flow: สิทธิ์ระดับ Organization/Project ตรวจที่ backend ทุกคำขอ (403 `forbidden`); รหัสใน path ตรวจด้วย `@Pattern`; ไม่มี SQL (ไม่มีฐานข้อมูล) และ React escape ข้อความทุกจุด (ไม่ใช้ `dangerouslySetInnerHTML`)
+- LLM: ปิดเป็นค่าเริ่มต้น, API key อ่านจาก environment `ANTHROPIC_API_KEY` เท่านั้น, ต้องติ๊กยินยอมทุกครั้ง, ส่งรายละเอียดปัญหาเมื่อเปิด `send-problem-details` เท่านั้น, ข้อมูลปัญหาถูกครอบเป็นข้อมูล (กัน prompt injection) และผลลัพธ์ผ่าน schema เดียวกับข้อมูลผู้ใช้
 
 ## เวลาและรูปแบบวันที่
 
@@ -84,6 +98,6 @@
 
 ### MCP server (ยังไม่ได้ทำ)
 - ประกอบ service จากโมดูล application เดียวกัน (ดู `CoreConfig`) และ implement `CurrentUserService` ที่คืน `Channel.MCP` และ `onBehalfOf` = ผู้ใช้ที่มอบหมาย
-- เริ่มจาก tools แบบอ่านอย่างเดียว (list/detail/dashboard/pareto)
+- เริ่มจาก tools แบบอ่านอย่างเดียว (list/detail/pareto/flows)
 - AI ทำได้เพียง **ร่าง** (เช่น ร่างสาเหตุ ร่างมาตรการ ร่างสรุปการตัดสินใจ) — **ห้าม** อนุมัติ ยืนยันสาเหตุ ทบทวนประสิทธิผล หรือปิด CAR
 - audit log ต้องบันทึกว่า AI กระทำในนามของผู้ใช้คนใด (`channel = MCP`, `onBehalfOf`)

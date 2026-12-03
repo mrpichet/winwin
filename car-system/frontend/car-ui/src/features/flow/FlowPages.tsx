@@ -125,9 +125,14 @@ export function FlowDetailPage() {
   const maxStep = flow ? Math.min(9, flow.completedStep + 1) : 1;
   const step = flow ? (requested >= 1 && requested <= maxStep ? requested : maxStep) : 1;
   // Step 2: ย้ายโฟกัสไปหัวข้อเมื่อเปลี่ยนขั้น (ผู้ใช้แป้นพิมพ์/โปรแกรมอ่านหน้าจอรู้ว่าเนื้อหาเปลี่ยน)
+  const shownStep = flow ? step : 0;
+  const lastStep = useRef(0);
   useEffect(() => {
-    headingRef.current?.focus();
-  }, [step]);
+    // ไม่ย้ายโฟกัสตอนเปิดหน้าครั้งแรก (ยังไม่มีขั้นก่อนหน้า)
+    if (shownStep === 0) return;
+    if (lastStep.current !== 0 && lastStep.current !== shownStep) headingRef.current?.focus();
+    lastStep.current = shownStep;
+  }, [shownStep]);
   const go = (n: number) => {
     setParams({ step: String(n) });
   };

@@ -100,14 +100,14 @@ export function ScoreParetoChart({ pareto, title = 'Pareto ของหมวด
               rx={3}
               className={`chart-bar ${p.vitalFew ? 'series-1' : 'series-muted'}`}
             />
-            {p.vitalFew && (
-              <text x={cx(i)} y={y(p.percent) - 4} textAnchor="middle" className="chart-axis chart-strong">
-                Vital
-              </text>
-            )}
             <text x={cx(i)} y={H - pad.b + 16} textAnchor="middle" className="chart-axis">
               {truncate(p.name, Math.max(4, Math.floor(slot / 7)))}
             </text>
+            {p.vitalFew && (
+              <text x={cx(i)} y={H - pad.b + 30} textAnchor="middle" className="chart-axis chart-strong">
+                ★ Vital
+              </text>
+            )}
           </g>
         );
       })}

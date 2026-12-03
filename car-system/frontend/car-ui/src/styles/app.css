@@ -1033,6 +1033,7 @@ legend {
 .chart-body svg {
   display: block;
   width: 100%;
+  max-width: var(--chart-max-width);
   height: auto;
   overflow: visible;
 }
