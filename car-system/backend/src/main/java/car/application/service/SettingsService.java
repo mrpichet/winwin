@@ -106,7 +106,7 @@ public class SettingsService {
                 .fail(user.email() != null && !user.email().matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"), "email", "รูปแบบอีเมลไม่ถูกต้อง")
                 .fail(user.roles().isEmpty(), "roles", "ต้องมีอย่างน้อย 1 บทบาท").throwIfInvalid();
         User u = user.id() == null || user.id().isBlank()
-                ? new User(Ids.next("u"), user.name().trim(), user.email().trim(), user.roles(), user.team(), user.active()) : user;
+                ? new User(Ids.next("u"), user.name().trim(), user.email().trim(), user.roles(), user.team(), user.active(), user.projects()) : user;
         return update(version, "USER_SAVED", "บันทึกผู้ใช้ " + u.name() + " บทบาท " + u.roles(),
                 s -> upsert(s, Settings::getUsers, Settings::setUsers, u, x -> x.id().equals(u.id())));
     }

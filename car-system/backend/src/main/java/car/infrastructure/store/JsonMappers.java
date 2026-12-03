@@ -16,6 +16,10 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
+import car.domain.flow.rootcause.FishboneAnalysis;
+import car.domain.flow.rootcause.FiveWhysAnalysis;
+import car.domain.flow.rootcause.FmeaAnalysis;
+import car.domain.flow.rootcause.RootCauseAnalysis;
 import car.domain.model.AnalysisRound;
 import car.domain.model.Car;
 import car.domain.model.Cause;
@@ -53,6 +57,18 @@ public final class JsonMappers {
     }
 
     /**
+     * Mix-in ที่ระบุชนิดย่อยของ RootCauseAnalysis (sealed) ด้วยฟิลด์ "method".
+     */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "method")
+    @JsonSubTypes({
+            @JsonSubTypes.Type(value = FishboneAnalysis.class, name = "FISHBONE"),
+            @JsonSubTypes.Type(value = FiveWhysAnalysis.class, name = "FIVE_WHYS"),
+            @JsonSubTypes.Type(value = FmeaAnalysis.class, name = "FMEA")
+    })
+    public interface RootCauseAnalysisMixin {
+    }
+
+    /**
      * Mix-in ที่ให้ Jackson อ่าน/เขียนผ่านฟิลด์เท่านั้น (ไม่สนเมธอดช่วยอย่าง isReviewer() หรือ currentRound()).
      */
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY,
@@ -71,6 +87,7 @@ public final class JsonMappers {
         // Step 2: เวลาเก็บเป็น ISO-8601 พร้อม offset ไม่แปลงโซน
         return JsonMapper.builder()
                 .addMixIn(AnalysisData.class, AnalysisDataMixin.class)
+                .addMixIn(RootCauseAnalysis.class, RootCauseAnalysisMixin.class)
                 .addMixIn(Car.class, FieldsOnlyMixin.class)
                 .addMixIn(AnalysisRound.class, FieldsOnlyMixin.class)
                 .addMixIn(Cause.class, FieldsOnlyMixin.class)

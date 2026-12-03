@@ -1,5 +1,6 @@
 package car.api.web;
 
+import car.domain.error.AccessDeniedException;
 import car.domain.error.BusinessRuleException;
 import car.domain.error.DomainValidationException;
 import car.domain.error.FieldError;
@@ -158,6 +159,19 @@ public class ApiExceptionHandler {
                 "ไฟล์ต้องมีขนาดไม่เกิน 100 KB", request);
         pd.setProperty("errors", List.of(new FieldError("file", "ไฟล์ต้องมีขนาดไม่เกิน 100 KB")));
         return pd;
+    }
+
+    /**
+     * ไม่มีสิทธิ์ (ระดับองค์กร/โครงการ).
+     *
+     * @param ex      ข้อยกเว้น
+     * @param request คำขอ
+     * @return ProblemDetail 403
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ProblemDetail handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+        // Step 1: ข้อความจาก domain เป็นภาษาไทยและไม่เปิดเผยข้อมูลภายใน
+        return problem(HttpStatus.FORBIDDEN, "forbidden", "ไม่มีสิทธิ์", ex.getMessage(), request);
     }
 
     /**

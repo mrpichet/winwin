@@ -1,5 +1,7 @@
 package car.infrastructure.seed;
 
+import car.domain.flow.CarFlow;
+import car.domain.flow.ProblemRecord;
 import car.domain.model.*;
 import car.domain.model.analysis.*;
 import car.infrastructure.store.Snapshot;
@@ -78,7 +80,10 @@ public final class SeedData implements Supplier<Snapshot> {
             audit.add(new AuditEntry(id("aud"), c.getCreatedAt(), "system", "ระบบ", Channel.SYSTEM, null, c.getId(),
                     c.getCarCode(), "SEED", "สร้างจากข้อมูลตัวอย่าง (seed data)"));
         }
-        return new Snapshot(Snapshot.CURRENT_SCHEMA_VERSION, now, s, cars, audit);
+        // Step 4: ทะเบียนปัญหาและ CAR Flow ตัวอย่างที่ปิดแล้ว (ให้ระบบกฎนำสาเหตุมาใช้ซ้ำได้)
+        List<ProblemRecord> records = FlowSeed.problemRecords(now.toLocalDate());
+        List<CarFlow> flows = List.of(FlowSeed.completedFlow(records, now));
+        return new Snapshot(Snapshot.CURRENT_SCHEMA_VERSION, now, s, cars, audit, flows, records);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -95,12 +100,16 @@ public final class SeedData implements Supplier<Snapshot> {
         s.setVersion(1);
         // Step 1: ผู้ใช้ 6 คนคนละบทบาท (สมมติ)
         s.setUsers(List.of(
-                new User(REPORTER, "สมชาย ใจดี", "somchai@example.com", Set.of(Role.REPORTER), "QA", true),
-                new User(ANALYST, "วิภา รักงาน", "wipa@example.com", Set.of(Role.ANALYST, Role.REPORTER), "Dev", true),
+                new User(REPORTER, "สมชาย ใจดี", "somchai@example.com", Set.of(Role.REPORTER), "QA", true,
+                        Set.of("PRJ-ALPHA")),
+                new User(ANALYST, "วิภา รักงาน", "wipa@example.com", Set.of(Role.ANALYST, Role.REPORTER), "Dev", true,
+                        Set.of("PRJ-ALPHA", "PRJ-BETA")),
                 new User(EPG, "ประเสริฐ ทบทวน", "prasert@example.com", Set.of(Role.REVIEWER, Role.EPG), "SEPG", true),
-                new User(OWNER, "กมล ทำจริง", "kamol@example.com", Set.of(Role.ACTION_OWNER), "Dev", true),
+                new User(OWNER, "กมล ทำจริง", "kamol@example.com", Set.of(Role.ACTION_OWNER), "Dev", true,
+                        Set.of("PRJ-ALPHA")),
                 new User(ADMIN, "อรุณ ผู้ดูแล", "arun@example.com", Set.of(Role.ADMIN, Role.REVIEWER), "Infra", true),
-                new User(PM, "นภา โครงการ", "napa@example.com", Set.of(Role.PM, Role.REVIEWER), "PMO", true)));
+                new User(PM, "นภา โครงการ", "napa@example.com", Set.of(Role.PM, Role.REVIEWER), "PMO", true,
+                        Set.of("PRJ-BETA", "PRJ-GAMMA"))));
         s.setTeams(List.of("Dev", "QA", "SEPG", "PMO", "Infra"));
         s.setProcesses(List.of("Peer Review", "Testing", "Requirement", "Build & Deployment", "Project Planning", "Customer Support"));
         s.setScoreLevels(List.of(

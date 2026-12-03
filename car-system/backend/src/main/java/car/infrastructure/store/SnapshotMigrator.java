@@ -62,6 +62,11 @@ public final class SnapshotMigrator {
             applied.add("v2→v3");
             v = 3;
         }
+        if (v == 3) {
+            v3to4(root);
+            applied.add("v3→v4");
+            v = 4;
+        }
         // Step 3: บันทึกเวอร์ชันใหม่
         root.put("schemaVersion", v);
         return new Result(root, from, applied);
@@ -141,6 +146,53 @@ public final class SnapshotMigrator {
             }
             if (!s.has("dataTypes")) {
                 s.putArray("dataTypes").add("Problem").add("Defect");
+            }
+        }
+    }
+
+    /**
+     * v3 → v4: เพิ่ม CAR Flow, ทะเบียนปัญหา และโครงการที่ผู้ใช้สังกัด.
+     *
+     * <p>ทะเบียนปัญหาเริ่มจากปัญหาที่เคยบันทึกใน CAR เดิม (problemCandidates) เพื่อให้นำมาวิเคราะห์ต่อได้ทันที.</p>
+     *
+     * @param root JSON tree
+     */
+    static void v3to4(ObjectNode root) {
+        // Step 1: รายการใหม่ระดับบนสุด
+        if (!root.has("flows")) {
+            root.putArray("flows");
+        }
+        if (!root.has("problemRecords")) {
+            ArrayNode records = root.putArray("problemRecords");
+            // Step 2: สร้างทะเบียนปัญหาจาก problemCandidates ของ CAR เดิมที่มีโครงการ
+            for (JsonNode n : array(root, "cars")) {
+                JsonNode project = n.get("projectCode");
+                if (project == null || project.isNull() || project.asString().isBlank()) {
+                    continue;
+                }
+                for (JsonNode r : array(n, "rounds")) {
+                    for (JsonNode pc : array(r, "problemCandidates")) {
+                        ObjectNode rec = records.addObject();
+                        rec.put("id", "pr-" + n.path("id").asString() + "-" + pc.path("id").asString());
+                        String desc = pc.path("description").asString();
+                        rec.put("name", desc.length() > 120 ? desc.substring(0, 120) : desc);
+                        rec.set("category", pc.get("category"));
+                        rec.set("projectCode", project);
+                        rec.put("description", desc);
+                        rec.put("frequency", pc.path("frequency").asInt());
+                        rec.put("weight", Math.max(1, Math.min(10, pc.path("weight").asDouble(1))));
+                        String created = n.path("createdAt").asString();
+                        rec.put("occurredOn", created.length() >= 10 ? created.substring(0, 10) : null);
+                    }
+                }
+            }
+        }
+        // Step 3: ผู้ใช้มีฟิลด์ projects (ว่าง = ยังไม่สังกัดโครงการ)
+        if (root.has("settings") && root.get("settings").isObject()) {
+            for (JsonNode u : array(root.get("settings"), "users")) {
+                if (!u.has("projects")) {
+                    ((ObjectNode) u).putArray("projects");
+                }
             }
         }
     }

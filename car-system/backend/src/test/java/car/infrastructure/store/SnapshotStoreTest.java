@@ -48,18 +48,18 @@ class SnapshotStoreTest {
     private final JsonMapper mapper = JsonMappers.snapshotMapper();
 
     /**
-     * migrate v1 → v3 ทีละขั้น.
+     * migrate v1 → v4 ทีละขั้น.
      */
     @Test
-    @DisplayName("Migration v1 → v3 ย้ายฟิลด์และเติมค่าเริ่มต้น")
+    @DisplayName("Migration v1 → v4 ย้ายฟิลด์และเติมค่าเริ่มต้น")
     void migratesV1() {
         // Step 1: อ่าน JSON v1 แล้ว migrate
         ObjectNode root = (ObjectNode) mapper.readTree(V1);
         SnapshotMigrator.Result r = SnapshotMigrator.migrate(root);
         // Step 2: ตรวจขั้นที่ทำ
         assertEquals(1, r.fromVersion());
-        assertEquals(List.of("v1→v2", "v2→v3"), r.applied());
-        assertEquals(3, root.get("schemaVersion").asInt());
+        assertEquals(List.of("v1→v2", "v2→v3", "v3→v4"), r.applied());
+        assertEquals(4, root.get("schemaVersion").asInt());
         // Step 3: แปลงเป็น Snapshot ได้และข้อมูลถูกย้าย
         Snapshot s = mapper.treeToValue(root, Snapshot.class);
         Car c = s.cars().getFirst();
@@ -69,6 +69,33 @@ class SnapshotStoreTest {
         assertEquals(1, c.getRounds().size());
         assertEquals("ca1", c.getRounds().getFirst().getCauses().getFirst().getId());
         assertTrue(s.settings().getDataTypes().contains("Defect"));
+        assertTrue(s.flows().isEmpty());
+    }
+
+    /**
+     * v3 → v4: ทะเบียนปัญหาสร้างจาก problemCandidates และผู้ใช้มี projects.
+     */
+    @Test
+    @DisplayName("Migration v3 → v4 สร้างทะเบียนปัญหาจาก CAR เดิม")
+    void migratesV3ToV4() {
+        // Step 1: JSON v3 ที่มี problemCandidates
+        String v3 = """
+                {"schemaVersion": 3, "settings": {"version": 1, "users": [{"id": "u1", "name": "A", "roles": [], "active": true}]},
+                 "cars": [{"id": "c1", "carCode": "CAR-1", "projectCode": "PRJ-A", "createdAt": "2026-10-01T09:00:00+07:00",
+                   "rounds": [{"number": 1, "problemCandidates": [
+                     {"id": "pc1", "no": 1, "category": "Testing", "description": "Defect หลุด", "frequency": 4, "weight": 2}]}]}],
+                 "auditLog": []}
+                """;
+        ObjectNode root = (ObjectNode) mapper.readTree(v3);
+        SnapshotMigrator.Result r = SnapshotMigrator.migrate(root);
+        assertEquals(List.of("v3→v4"), r.applied());
+        // Step 2: อ่านเป็น Snapshot ได้
+        Snapshot s = mapper.treeToValue(root, Snapshot.class);
+        assertEquals(1, s.problemRecords().size());
+        assertEquals("PRJ-A", s.problemRecords().getFirst().projectCode());
+        assertEquals(4, s.problemRecords().getFirst().frequency());
+        assertEquals(java.time.LocalDate.of(2026, 10, 1), s.problemRecords().getFirst().occurredOn());
+        assertTrue(s.settings().getUsers().getFirst().projects().isEmpty());
     }
 
     /**
