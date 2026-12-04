@@ -35,6 +35,7 @@ export interface FlowProblem {
   name: string;
   category: string;
   projectCode: string;
+  projectId?: string;
   description: string | null;
   frequency: number;
   weight: number;
@@ -113,7 +114,9 @@ export interface FlowAnalysis {
 
 /** การเลือกปัญหา (FlowSelection) */
 export interface FlowSelection {
-  groupId: string;
+  groupIds?: string[];
+  /** กลุ่มแรกที่เลือกเพื่อรองรับข้อมูล flow รุ่นเดิม */
+  groupId?: string;
   recommendedGroupId: string | null;
   followsResult: boolean;
   reason: string | null;

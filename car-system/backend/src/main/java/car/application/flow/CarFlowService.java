@@ -255,8 +255,16 @@ public class CarFlowService {
             for (ProblemGroup g : groups) {
                 weights.put(g.id(), flow.weights().containsKey(g.id()) ? flow.weights().get(g.id()) : defaultWeight(flow, g));
             }
-            FlowSelection sel = flow.selection() != null && groups.stream().anyMatch(g -> g.id().equals(flow.selection().groupId()))
-                    ? flow.selection() : null;
+            FlowSelection sel = null;
+            if (flow.selection() != null) {
+                List<String> retained = flow.selection().groupIds().stream()
+                        .filter(selectedId -> groups.stream().anyMatch(g -> g.id().equals(selectedId))).toList();
+                if (!retained.isEmpty()) {
+                    sel = new FlowSelection(retained, flow.selection().recommendedGroupId(),
+                            retained.size() == 1 && retained.getFirst().equals(flow.selection().recommendedGroupId()),
+                            flow.selection().reason());
+                }
+            }
             return flow.toBuilder().groups(groups).weights(weights).selection(sel).build();
         });
     }
@@ -289,10 +297,10 @@ public class CarFlowService {
         return mutate(id, version, FlowStep.SELECTION, "FLOW_SELECTION", (flow, actor) -> {
             // Step 1: เทียบกับคำแนะนำของระบบ ณ ตอนนี้
             String recommended = FlowAnalyzer.analyze(flow).recommendedGroupId();
-            throwIfAny(FlowValidator.selection(cmd.groupId(), cmd.reason(), recommended, flow.groups()));
-            boolean follows = cmd.groupId().equals(recommended);
+            throwIfAny(FlowValidator.selection(cmd.groupIds(), cmd.reason(), recommended, flow.groups()));
+            boolean follows = cmd.groupIds().size() == 1 && cmd.groupIds().getFirst().equals(recommended);
             String reason = cmd.reason() == null || cmd.reason().isBlank() ? null : cmd.reason().trim();
-            return flow.toBuilder().selection(new FlowSelection(cmd.groupId(), recommended, follows, reason)).build();
+            return flow.toBuilder().selection(new FlowSelection(cmd.groupIds(), recommended, follows, reason)).build();
         });
     }
 
@@ -496,10 +504,14 @@ public class CarFlowService {
     }
 
     private ActionProposal proposal(CarFlow flow, FlowAnalysis analysis) {
-        // Step 1: หมวดที่เลือกและ Score
-        String groupId = flow.selection() == null ? null : flow.selection().groupId();
-        CategoryScore score = analysis == null ? null
-                : analysis.scores().stream().filter(s -> s.groupId().equals(groupId)).findFirst().orElse(null);
+        // Step 1: รวมชื่อและคะแนนของหมวดที่เลือกตามลำดับ
+        List<String> selectedIds = flow.selection() == null ? List.of() : flow.selection().groupIds();
+        List<CategoryScore> selectedScores = analysis == null ? List.of() : analysis.scores().stream()
+                .filter(s -> selectedIds.contains(s.groupId())).toList();
+        String selectedNames = selectedIds.stream().map(flow::group).filter(Objects::nonNull)
+                .map(ProblemGroup::name).collect(Collectors.joining(" → "));
+        int selectedFrequency = selectedScores.stream().mapToInt(CategoryScore::frequency).sum();
+        double selectedScore = selectedScores.stream().mapToDouble(CategoryScore::score).sum();
         // Step 2: สาเหตุและมาตรการพร้อมชื่อผู้รับผิดชอบ
         Map<String, String> names = settings.load().getUsers().stream().collect(Collectors.toMap(User::id, User::name, (a, b) -> a));
         Map<String, String> causeText = flow.causes().stream().collect(Collectors.toMap(ConfirmedCause::id, ConfirmedCause::text, (a, b) -> a));
@@ -509,22 +521,25 @@ public class CarFlowService {
                         a.causeIds().stream().map(causeText::get).filter(Objects::nonNull).toList()))
                 .toList();
         LocalDate last = flow.actions().stream().map(FlowAction::dueDate).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
-        return new ActionProposal(score == null ? null : score.name(), score == null ? 0 : score.frequency(),
-                score == null ? 0 : score.score(), causes, actions, last);
+        return new ActionProposal(selectedNames.isEmpty() ? null : selectedNames, selectedFrequency,
+                selectedScore, causes, actions, last);
     }
 
     private RootCauseRequest rootCauseRequest(CarFlow flow, car.domain.flow.rootcause.RootCauseMethodType method) {
-        // Step 1: หมวดที่เลือกและปัญหาในหมวด
-        ProblemGroup group = flow.selection() == null ? null : flow.group(flow.selection().groupId());
-        if (group == null) {
+        // Step 1: รวมหมวดและปัญหาตามลำดับที่ผู้ใช้เลือก
+        List<ProblemGroup> groups = flow.selection() == null ? List.of() : flow.selection().groupIds().stream()
+                .map(flow::group).filter(Objects::nonNull).toList();
+        if (groups.isEmpty()) {
             throw new DomainValidationException("selection", "กรุณาเลือกหมวดปัญหาในขั้นที่ 5 ก่อน");
         }
         Map<String, FlowProblem> byId = flow.problems().stream().collect(Collectors.toMap(FlowProblem::id, p -> p, (a, b) -> a));
-        List<String> descriptions = group.problemIds().stream().map(byId::get).filter(Objects::nonNull)
+        List<String> descriptions = groups.stream().flatMap(g -> g.problemIds().stream()).map(byId::get).filter(Objects::nonNull)
                 .map(p -> p.name() + (p.description() == null || p.description().isBlank() ? "" : ": " + p.description()))
                 .toList();
         // Step 2: สาเหตุที่ยืนยันแล้วจาก CAR ก่อนหน้าในหมวดเดียวกัน
-        return new RootCauseRequest(method, group.name(), descriptions, pastCauses(flow.id(), group.name()));
+        String category = groups.stream().map(ProblemGroup::name).collect(Collectors.joining(" / "));
+        List<PastCause> past = groups.stream().flatMap(g -> pastCauses(flow.id(), g.name()).stream()).toList();
+        return new RootCauseRequest(method, category, descriptions, past);
     }
 
     /**
@@ -542,8 +557,9 @@ public class CarFlowService {
             if (f.id().equals(excludeFlowId) || f.completedStep() < FlowStep.CAUSES.number() || f.selection() == null) {
                 continue;
             }
-            ProblemGroup g = f.group(f.selection().groupId());
-            if (g != null && TextSimilarity.similarity(g.name(), category) >= PAST_CATEGORY_THRESHOLD) {
+            boolean matches = f.selection().groupIds().stream().map(f::group).filter(Objects::nonNull)
+                    .anyMatch(g -> TextSimilarity.similarity(g.name(), category) >= PAST_CATEGORY_THRESHOLD);
+            if (matches) {
                 f.causes().forEach(c -> count(display, counts, c.text()));
             }
         }
@@ -577,10 +593,23 @@ public class CarFlowService {
 
     private List<FlowProblem> problemsInScope(FlowScope scope, User actor) {
         // Step 1: กรองตามขอบเขตและสิทธิ์เห็นโครงการ
+        Set<String> ids = new HashSet<>();
         return problemRecords.findAllProblemRecords().stream()
                 .filter(scope::includes)
                 .filter(r -> FlowAccessPolicy.canSeeProject(actor, r.projectCode()))
                 .map(FlowProblem::of)
+                .map(problem -> {
+                    String id = problem.id();
+                    // รายงานซ้ำยังเป็นคนละแถวได้; เปลี่ยนเฉพาะรหัสภายในที่ว่าง ยาวเกิน หรือซ้ำ
+                    if (id == null || id.isBlank() || id.length() > 50 || !ids.add(id)) {
+                        do {
+                            id = Ids.next("p");
+                        } while (!ids.add(id));
+                        return new FlowProblem(id, problem.name(), problem.category(), problem.projectCode(),
+                                problem.projectId(), problem.description(), problem.frequency(), problem.weight());
+                    }
+                    return problem;
+                })
                 .toList();
     }
 
@@ -668,7 +697,7 @@ public class CarFlowService {
 
     private static FlowProblem trim(FlowProblem p) {
         return new FlowProblem(trimOrNull(p.id()), trimOrNull(p.name()), trimOrNull(p.category()), p.projectCode(),
-                trimOrNull(p.description()), p.frequency(), p.weight());
+                p.projectId(), trimOrNull(p.description()), p.frequency(), p.weight());
     }
 
     private static String trimOrNull(String s) {

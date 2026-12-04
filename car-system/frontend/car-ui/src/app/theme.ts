@@ -1,5 +1,5 @@
 /** โหมดสีที่ผู้ใช้เลือก. */
-export type ThemeMode = 'system' | 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark';
 
 const KEY = 'car.theme';
 
@@ -11,9 +11,10 @@ export function loadTheme(): ThemeMode {
   // Step 1: อ่านจาก localStorage (อาจถูกปิดในบางเบราว์เซอร์)
   try {
     const v = localStorage.getItem(KEY);
-    return v === 'light' || v === 'dark' ? v : 'system';
+    if (v === 'light' || v === 'dark') return v;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   } catch {
-    return 'system';
+    return 'light';
   }
 }
 
@@ -22,12 +23,8 @@ export function loadTheme(): ThemeMode {
  * @param mode โหมดสี
  */
 export function applyTheme(mode: ThemeMode): void {
-  // Step 1: ตั้ง attribute (system = ลบ attribute ให้ CSS ใช้ prefers-color-scheme)
-  if (mode === 'system') {
-    document.documentElement.removeAttribute('data-theme');
-  } else {
-    document.documentElement.setAttribute('data-theme', mode);
-  }
+  // Step 1: ใช้โหมดที่เลือก
+  document.documentElement.setAttribute('data-theme', mode);
   // Step 2: บันทึก
   try {
     localStorage.setItem(KEY, mode);

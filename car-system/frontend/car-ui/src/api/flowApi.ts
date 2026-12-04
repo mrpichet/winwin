@@ -128,13 +128,13 @@ export function saveCalculation(
  * ขั้นที่ 5: เลือกปัญหา.
  * @param id รหัส
  * @param version version
- * @param groupId หมวดที่เลือก
+ * @param groupIds หมวดที่เลือกตามลำดับดำเนินการ
  * @param reason เหตุผล (บังคับเมื่อไม่ตามผล)
  * @returns รายละเอียด
  */
-export function saveSelection(id: string, version: number, groupId: string, reason: string | null): Promise<FlowDetail> {
+export function saveSelection(id: string, version: number, groupIds: string[], reason: string | null): Promise<FlowDetail> {
   // Step 1: PUT /flows/{id}/selection
-  return request<FlowDetail>(path(id, '/selection'), { method: 'PUT', body: { version, groupId, reason } });
+  return request<FlowDetail>(path(id, '/selection'), { method: 'PUT', body: { version, groupIds, reason } });
 }
 
 /**

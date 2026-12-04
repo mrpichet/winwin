@@ -26,6 +26,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 
@@ -258,6 +259,10 @@ public class ApiExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex, HttpServletRequest request) {
         // Step 1: บันทึกรายละเอียดฝั่ง server เท่านั้น
+        if (isClientDisconnected(ex)) {
+            LOG.debug("Client disconnected while writing {} {}", request.getMethod(), request.getRequestURI());
+            return null;
+        }
         LOG.error("Unexpected error on {} {}", request.getMethod(), request.getRequestURI(), ex);
         // Step 2: ตอบข้อความทั่วไป
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal", "เกิดข้อผิดพลาดภายในระบบ",
@@ -274,6 +279,23 @@ public class ApiExceptionHandler {
      * @param request คำขอ
      * @return ProblemDetail
      */
+    private static boolean isClientDisconnected(Throwable ex) {
+        for (Throwable cause = ex; cause != null && cause.getCause() != cause; cause = cause.getCause()) {
+            String className = cause.getClass().getSimpleName();
+            if (className.equals("ClientAbortException") || className.equals("AsyncRequestNotUsableException")) {
+                return true;
+            }
+            if (cause instanceof IOException && cause.getMessage() != null) {
+                String message = cause.getMessage().toLowerCase(java.util.Locale.ROOT);
+                if (message.contains("connection was aborted") || message.contains("connection reset")
+                        || message.contains("broken pipe")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static ProblemDetail problem(HttpStatus status, String code, String title, String detail,
                                          HttpServletRequest request) {
         // Step 1: กำหนดฟิลด์มาตรฐาน RFC 9457

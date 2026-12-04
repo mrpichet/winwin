@@ -3,7 +3,7 @@ import { saveProblems } from '../../../api/flowApi';
 import type { FlowProblem } from '../../../api/flowTypes';
 import { DraggableColumnTable, type ColumnDef } from '../../../components/DraggableColumnTable';
 import { useAsync } from '../../../lib/hooks';
-import { DEFAULT_COLUMNS, validateProblems } from '../flowValidation';
+import { DEFAULT_COLUMNS, MAX_NAME, MAX_TEXT, validateProblems, type FieldErrors } from '../flowValidation';
 import { listProjects, nextId, StepErrors, StepNav, toNumber, useStepSave, type StepProps } from '../stepKit';
 
 /** แถวในฟอร์ม (ตัวเลขเก็บเป็นข้อความเพื่อให้ลบค่าได้ระหว่างพิมพ์). */
@@ -12,6 +12,7 @@ interface Row {
   name: string;
   category: string;
   projectCode: string;
+  projectId: string;
   description: string;
   frequency: string;
   weight: string;
@@ -24,7 +25,20 @@ interface Row {
  */
 function toRow(p: FlowProblem): Row {
   // Step 1: แปลงตัวเลขเป็นข้อความ
-  return { ...p, description: p.description ?? '', frequency: String(p.frequency), weight: String(p.weight) };
+  return { ...p, projectId: p.projectId ?? p.projectCode, description: p.description ?? '', frequency: String(p.frequency), weight: String(p.weight) };
+}
+
+/** ทำรหัสภายในให้ไม่ซ้ำ แม้ทะเบียนต้นทางจะมีรายการซ้ำหรือรหัสยาวเกินข้อกำหนด. */
+function uniqueRows(problems: FlowProblem[]): Row[] {
+  const used = new Set<string>();
+  return problems.map((problem) => {
+    const row = toRow(problem);
+    if (!row.id.trim() || row.id.length > 50 || used.has(row.id)) {
+      row.id = nextId('P-NEW-', [...used]);
+    }
+    used.add(row.id);
+    return row;
+  });
 }
 
 /**
@@ -39,6 +53,7 @@ function toProblem(r: Row): FlowProblem {
     name: r.name.trim(),
     category: r.category.trim(),
     projectCode: r.projectCode,
+    projectId: r.projectId,
     description: r.description.trim() || null,
     frequency: toNumber(r.frequency),
     weight: toNumber(r.weight),
@@ -46,13 +61,13 @@ function toProblem(r: Row): FlowProblem {
 }
 
 const HEADERS: Record<(typeof DEFAULT_COLUMNS)[number], string> = {
-  id: 'รหัส',
-  name: 'ชื่อปัญหา',
-  category: 'หมวด',
-  projectCode: 'โครงการ',
-  description: 'รายละเอียด',
-  frequency: 'ความถี่',
-  weight: 'น้ำหนัก (1–10)',
+  id: 'id',
+  name: 'Problem name',
+  category: 'category',
+  projectCode: 'project id',
+  description: 'description',
+  frequency: 'frequency',
+  weight: 'weight',
 };
 
 /**
@@ -62,7 +77,7 @@ const HEADERS: Record<(typeof DEFAULT_COLUMNS)[number], string> = {
  */
 export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
   // Step 1: state
-  const [rows, setRows] = useState<Row[]>(() => flow.problems.map(toRow));
+  const [rows, setRows] = useState<Row[]>(() => uniqueRows(flow.problems));
   const [order, setOrder] = useState<string[]>(() => (flow.columnOrder.length ? flow.columnOrder : [...DEFAULT_COLUMNS]));
   const projects = useAsync((s) => listProjects(s), []);
   const { busy, errors, run } = useStepSave();
@@ -81,6 +96,8 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
       title={err(i, k)}
       data-testid={`p-${k}-${String(i)}`}
       value={r[k]}
+      maxLength={k === 'id' ? 50 : k === 'category' ? MAX_NAME : MAX_TEXT}
+      readOnly={k === 'id'}
       onChange={(e) => {
         update(i, { [k]: e.target.value });
       }}
@@ -109,26 +126,15 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
     { key: 'name', header: HEADERS.name, render: (r, i) => text('name', i, r) },
     { key: 'category', header: HEADERS.category, render: (r, i) => text('category', i, r) },
     {
-      key: 'projectCode',
+      key: 'projectId',
       header: HEADERS.projectCode,
       render: (r, i) => (
-        <select
+        <input
           className="cell-input"
-          aria-label={`โครงการ แถวที่ ${String(i + 1)}`}
-          aria-invalid={err(i, 'projectCode') ? true : undefined}
-          title={err(i, 'projectCode')}
-          value={r.projectCode}
-          onChange={(e) => {
-            update(i, { projectCode: e.target.value });
-          }}
-        >
-          <option value="">—</option>
-          {projectOptions.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+          aria-label={`${HEADERS.projectCode} แถวที่ ${String(i + 1)}`}
+          value={r.projectId}
+          readOnly
+        />
       ),
     },
     { key: 'description', header: HEADERS.description, render: (r, i) => text('description', i, r) },
@@ -137,14 +143,23 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
   ];
   // Step 3: เพิ่ม/ลบแถว และบันทึก
   const addRow = () => {
+    const projectCode = projectOptions[0] ?? '';
     setRows((rs) => [
       ...rs,
-      { id: nextId('P-NEW-', rs.map((r) => r.id)), name: '', category: '', projectCode: projectOptions.length === 1 ? (projectOptions[0] ?? '') : '', description: '', frequency: '1', weight: '1' },
+      { id: nextId('P-NEW-', rs.map((r) => r.id)), name: '', category: '', projectCode, projectId: projectCode, description: '', frequency: '1', weight: '1' },
     ]);
   };
   const submit = async () => {
-    const problems = rows.map(toProblem);
-    const saved = await run(validateProblems(problems, allowed), () => saveProblems(flow.id, flow.version, problems, order));
+    // Step 1: ข้ามแถวที่ไม่ได้กรอกชื่อปัญหา; แถวที่เริ่มกรอกแล้วต้องผ่าน validation ครบ
+    const selected = rows.map((row, index) => ({ problem: toProblem(row), index })).filter(({ problem }) => problem.name.length > 0);
+    const problems = selected.map(({ problem }) => problem);
+    const validation = validateProblems(problems, allowed);
+    const rowIndexes = selected.map(({ index }) => index);
+    const visibleErrors: FieldErrors = Object.fromEntries(Object.entries(validation).map(([key, message]) => {
+      const match = /^problems\[(\d+)\](.*)$/.exec(key);
+      return [match ? `problems[${String(rowIndexes[Number(match[1])] ?? match[1])}]${match[2]}` : key, message];
+    }));
+    const saved = await run(visibleErrors, () => saveProblems(flow.id, flow.version, problems, order));
     if (saved) onSaved(saved, true);
   };
   const rowErrors = Object.entries(errors).filter(([k]) => k.startsWith('problems['));
@@ -153,7 +168,7 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
     <section className="flow-step" aria-labelledby="step2-h" data-testid="step2">
       <h2 id="step2-h">ขั้นที่ 2: ตารางปัญหา</h2>
       <p className="hint">
-        ระบบดึงปัญหาในขอบเขตมาให้ {flow.problems.length} รายการ แก้ไข เพิ่ม หรือลบได้ · ลากหัวคอลัมน์ (หรือกดปุ่ม ‹ ›) เพื่อสลับลำดับคอลัมน์
+        ระบบดึงปัญหาในขอบเขตมาให้ {flow.problems.length} รายการ แก้ไข เพิ่ม หรือลบได้ · เว้น Problem name ว่างเพื่อข้ามแถวนั้น · ลากหัวคอลัมน์ (หรือกดปุ่ม ‹ ›) เพื่อสลับลำดับคอลัมน์
       </p>
       <StepErrors errors={errors} keys={['problems', 'columnOrder', 'step']} />
       {rowErrors.length > 0 && (

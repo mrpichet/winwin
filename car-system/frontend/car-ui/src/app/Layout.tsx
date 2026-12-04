@@ -7,15 +7,7 @@ import { applyTheme, loadTheme, type ThemeMode } from './theme';
 import { useToast } from './toast';
 
 const NAV: { to: string; label: string }[] = [
-  { to: '/cars', label: 'รายการ CAR' },
-  { to: '/cars/new', label: 'สร้าง CAR' },
   { to: '/flows', label: 'CAR Flow (Org/Project)' },
-  { to: '/approvals', label: 'รออนุมัติ' },
-  { to: '/my-actions', label: 'งานของฉัน' },
-  { to: '/reports', label: 'รายงาน' },
-  { to: '/workflow-evidence', label: 'หลักฐาน workflow' },
-  { to: '/lessons', label: 'บทเรียน' },
-  { to: '/costs', label: 'ต้นทุน' },
   { to: '/settings', label: 'ตั้งค่า' },
 ];
 
@@ -75,20 +67,23 @@ export function Layout({ children }: { children: ReactNode }) {
               ))}
             </select>
           </label>
-          <label className="theme-select">
-            <span className="visually-hidden">โหมดสี</span>
-            <select
-              value={theme}
-              onChange={(e) => {
-                setTheme(e.target.value as ThemeMode);
-              }}
-              aria-label="โหมดสี"
+          <div className="theme-control">
+            <span className="theme-control-label">ธีม</span>
+            <button
+              type="button"
+              className="theme-toggle"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              aria-label="สลับโหมดสว่างและโหมดมืด"
+              data-testid="theme-toggle"
+              onClick={() => { setTheme((current) => current === 'dark' ? 'light' : 'dark'); }}
             >
-              <option value="system">ตามระบบ</option>
-              <option value="light">โหมดสว่าง</option>
-              <option value="dark">โหมดมืด</option>
-            </select>
-          </label>
+              <span className="theme-toggle-track" aria-hidden="true">
+                <span className="theme-toggle-thumb" />
+              </span>
+              <span>{theme === 'dark' ? 'มืด' : 'สว่าง'}</span>
+            </button>
+          </div>
         </div>
       </header>
       <nav className="app-nav" aria-label="เมนูหลัก">

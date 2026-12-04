@@ -106,61 +106,83 @@ export function Step3Grouping({ flow, onSaved, onBack }: StepProps) {
           </button>
         </div>
 
-        <div className="subcard" data-testid="unassigned">
+        <div className="subcard unassigned-panel" data-testid="unassigned">
           <h3>ยังไม่ได้จัดกลุ่ม ({unassigned.length})</h3>
           {unassigned.length === 0 ? (
             <p className="muted">จัดกลุ่มครบทุกปัญหาแล้ว</p>
           ) : (
             <>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  data-testid="select-all"
-                  checked={allSelected}
-                  onChange={() => {
-                    setSelected(allSelected ? new Set() : new Set(unassigned.map((p) => p.id)));
-                  }}
-                />
-                เลือกทั้งหมด
-              </label>
-              <ul className="stack">
-                {unassigned.map((p) => (
-                  <li key={p.id} className="group-assign-row">
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        data-testid={`pick-${p.id}`}
-                        checked={selected.has(p.id)}
-                        onChange={() => {
-                          setSelected((s) => {
-                            const n = new Set(s);
-                            if (n.has(p.id)) n.delete(p.id);
-                            else n.add(p.id);
-                            return n;
-                          });
-                        }}
-                      />
-                      {p.id} · {p.name} <span className="pill">{p.category}</span> <span className="muted">ความถี่ {p.frequency}</span>
-                    </label>
-                    <select
-                      aria-label={`ย้าย ${p.name} ไปกลุ่ม`}
-                      data-testid={`assign-${p.id}`}
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) move([p.id], e.target.value);
-                      }}
-                    >
-                      <option value="">ย้ายไปกลุ่ม…</option>
-                      {groups.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name || '(ไม่มีชื่อ)'}
-                        </option>
-                      ))}
-                      <option value={NEW_GROUP}>+ กลุ่มใหม่</option>
-                    </select>
-                  </li>
-                ))}
-              </ul>
+              <div className="unassigned-table-wrap">
+                <table className="table unassigned-table" data-testid="unassigned-table">
+                  <caption className="visually-hidden">ปัญหาที่ยังไม่ได้จัดกลุ่ม</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" className="unassigned-select-cell">
+                        <input
+                          type="checkbox"
+                          aria-label="เลือกปัญหาที่ยังไม่ได้จัดกลุ่มทั้งหมด"
+                          data-testid="select-all"
+                          checked={allSelected}
+                          onChange={() => {
+                            setSelected(allSelected ? new Set() : new Set(unassigned.map((p) => p.id)));
+                          }}
+                        />
+                      </th>
+                      <th scope="col">id</th>
+                      <th scope="col">Problem name</th>
+                      <th scope="col">category</th>
+                      <th scope="col">project id</th>
+                      <th scope="col">frequency</th>
+                      <th scope="col">ย้ายไปกลุ่ม</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {unassigned.map((p) => (
+                      <tr key={p.id}>
+                        <td className="unassigned-select-cell">
+                          <input
+                            type="checkbox"
+                            aria-label={`เลือก ${p.name}`}
+                            data-testid={`pick-${p.id}`}
+                            checked={selected.has(p.id)}
+                            onChange={() => {
+                              setSelected((s) => {
+                                const n = new Set(s);
+                                if (n.has(p.id)) n.delete(p.id);
+                                else n.add(p.id);
+                                return n;
+                              });
+                            }}
+                          />
+                        </td>
+                        <td>{p.id}</td>
+                        <td>{p.name}</td>
+                        <td>{p.category || '—'}</td>
+                        <td>{p.projectId || p.projectCode}</td>
+                        <td className="num">{p.frequency}</td>
+                        <td>
+                          <select
+                            aria-label={`ย้าย ${p.name} ไปกลุ่ม`}
+                            data-testid={`assign-${p.id}`}
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) move([p.id], e.target.value);
+                            }}
+                          >
+                            <option value="">เลือกกลุ่ม…</option>
+                            {groups.map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.name || '(ไม่มีชื่อ)'}
+                              </option>
+                            ))}
+                            <option value={NEW_GROUP}>+ กลุ่มใหม่</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div className="button-row">
                 <label>
                   <span className="visually-hidden">กลุ่มปลายทางของรายการที่เลือก</span>

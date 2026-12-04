@@ -30,8 +30,12 @@ export function Step8Actions({ flow, onSaved, onBack }: StepProps) {
   const { busy, errors, run } = useStepSave();
   const users = session.users.filter((u) => u.active);
   const today = todayIso();
-  const group = flow.groups.find((g) => g.id === flow.selection?.groupId);
-  const score = flow.analysis?.scores.find((s) => s.groupId === group?.id);
+  const selectedIds = flow.selection?.groupIds ?? (flow.selection?.groupId ? [flow.selection.groupId] : []);
+  const selectedGroups = selectedIds.map((id) => flow.groups.find((g) => g.id === id)).filter((g) => g !== undefined);
+  const selectedScores = flow.analysis?.scores.filter((s) => selectedIds.includes(s.groupId)) ?? [];
+  const selectedNames = selectedGroups.map((g) => g.name).join(' → ');
+  const selectedFrequency = selectedScores.reduce((sum, score) => sum + score.frequency, 0);
+  const selectedScore = selectedScores.reduce((sum, score) => sum + score.score, 0);
   const update = (i: number, p: Partial<FlowAction>) => {
     setActions((as) => as.map((a, j) => (j === i ? { ...a, ...p } : a)));
   };
@@ -167,15 +171,15 @@ export function Step8Actions({ flow, onSaved, onBack }: StepProps) {
           <dl className="stat-inline">
             <div>
               <dt>ปัญหาที่แก้</dt>
-              <dd>{group?.name ?? '-'}</dd>
+              <dd>{selectedNames || '-'}</dd>
             </div>
             <div>
               <dt>ความถี่</dt>
-              <dd>{score?.frequency ?? '-'}</dd>
+              <dd>{selectedScores.length > 0 ? selectedFrequency : '-'}</dd>
             </div>
             <div>
               <dt>Score</dt>
-              <dd>{formatNumber(score?.score)}</dd>
+              <dd>{selectedScores.length > 0 ? formatNumber(selectedScore) : '-'}</dd>
             </div>
             <div>
               <dt>เสร็จทั้งหมดภายใน</dt>

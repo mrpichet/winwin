@@ -150,7 +150,7 @@ public class FlowController {
      */
     @PutMapping("/{id}/selection")
     public FlowDetailResponse selection(@PathVariable @Pattern(regexp = ID) String id, @Valid @RequestBody FlowDtos.SelectionBody body) {
-        return FlowDetailResponse.of(service.saveSelection(id, body.version(), new FlowCommands.Selection(body.groupId(), body.reason())));
+        return FlowDetailResponse.of(service.saveSelection(id, body.version(), new FlowCommands.Selection(body.selectedGroupIds(), body.reason())));
     }
 
     /**

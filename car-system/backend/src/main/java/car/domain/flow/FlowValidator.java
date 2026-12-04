@@ -96,8 +96,10 @@ public final class FlowValidator {
             if (p.id() == null || p.id().isBlank() || p.id().length() > 50 || !ids.add(p.id())) {
                 e.add(new FieldError(f + ".id", "รหัสปัญหาว่าง ยาวเกิน หรือซ้ำ"));
             }
-            required(e, f + ".name", p.name(), "ชื่อปัญหา", MAX_NAME);
-            required(e, f + ".category", p.category(), "หมวด", MAX_NAME);
+            required(e, f + ".name", p.name(), "ชื่อปัญหา", MAX_TEXT);
+            if (p.category() != null && p.category().length() > MAX_NAME) {
+                e.add(new FieldError(f + ".category", "หมวดต้องไม่เกิน " + MAX_NAME + " ตัวอักษร"));
+            }
             if (p.projectCode() == null || !knownProjects.contains(p.projectCode())) {
                 e.add(new FieldError(f + ".projectCode", "กรุณาเลือกโครงการที่มีอยู่จริง"));
             } else if (scope.mode() == ScopeMode.PROJECTS && !scope.projectCodes().contains(p.projectCode())) {
@@ -213,15 +215,28 @@ public final class FlowValidator {
      */
     public static List<FieldError> selection(String groupId, String reason, String recommendedGroupId,
                                              List<ProblemGroup> groups) {
+        return selection(groupId == null ? null : List.of(groupId), reason, recommendedGroupId, groups);
+    }
+
+    /** ขั้นที่ 5: ต้องเลือกกลุ่มอย่างน้อยหนึ่งกลุ่ม; ลำดับที่ส่งเข้ามาถูกเก็บเป็นลำดับการทำงาน. */
+    public static List<FieldError> selection(List<String> groupIds, String reason, String recommendedGroupId,
+                                             List<ProblemGroup> groups) {
         List<FieldError> e = new ArrayList<>();
-        // Step 1: หมวดต้องมีอยู่จริง
-        if (groupId == null || groups.stream().noneMatch(g -> g.id().equals(groupId))) {
-            e.add(new FieldError("groupId", "กรุณาเลือกหมวดปัญหาที่จะแก้ไข"));
+        // Step 1: ต้องเลือกอย่างน้อยหนึ่งกลุ่ม และแต่ละกลุ่มต้องมีอยู่จริงไม่ซ้ำ
+        if (groupIds == null || groupIds.isEmpty()) {
+            e.add(new FieldError("groupIds", "กรุณาเลือกหมวดปัญหาที่จะแก้ไขอย่างน้อยหนึ่งหมวด"));
             return e;
         }
-        // Step 2: เลือกต่างจากผลวิเคราะห์ → ต้องระบุเหตุผล
-        if (!groupId.equals(recommendedGroupId) && (reason == null || reason.isBlank())) {
-            e.add(new FieldError("reason", "เลือกต่างจากผลวิเคราะห์ ต้องระบุเหตุผล"));
+        Set<String> known = groups.stream().map(ProblemGroup::id).collect(java.util.stream.Collectors.toSet());
+        if (groupIds.stream().anyMatch(id -> id == null || !known.contains(id))
+                || groupIds.stream().distinct().count() != groupIds.size()) {
+            e.add(new FieldError("groupIds", "มีหมวดที่ไม่ถูกต้องหรือเลือกซ้ำ"));
+        }
+        // Step 2: หลายหมวดหรือเลือกต่างจากผลวิเคราะห์ → ต้องระบุเหตุผล
+        boolean follows = groupIds.size() == 1 && java.util.Objects.equals(groupIds.getFirst(), recommendedGroupId);
+        if (!follows && (reason == null || reason.isBlank())) {
+            e.add(new FieldError("reason", groupIds.size() > 1
+                    ? "เลือกหลายหมวด ต้องระบุเหตุผล" : "เลือกต่างจากผลวิเคราะห์ ต้องระบุเหตุผล"));
         }
         if (reason != null && reason.length() > MAX_TEXT) {
             e.add(new FieldError("reason", "เหตุผลต้องไม่เกิน " + MAX_TEXT + " ตัวอักษร"));

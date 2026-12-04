@@ -98,6 +98,7 @@ export function NewFlowPage() {
       <FlowStepper steps={FLOW_STEPS} current={1} completed={0} onSelect={() => undefined} />
       <Step1Scope
         flow={null}
+        canCreateOrganization={actor?.roles.some((role) => role === 'EPG' || role === 'ADMIN') ?? false}
         onSaved={(f) => {
           toast.show(`สร้าง ${f.code} แล้ว — ระบบดึงปัญหาในขอบเขต ${String(f.problems.length)} รายการ`);
           void navigate(`/flows/${encodeURIComponent(f.id)}?step=2`);
