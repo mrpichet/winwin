@@ -49,7 +49,7 @@ import type {
  */
 export function getSession(): Promise<SessionInfo> {
   // Step 1: GET /session
-  return request<SessionInfo>('/session');
+  return request<SessionInfo>('/session', { cache: 'no-store' });
 }
 
 /**

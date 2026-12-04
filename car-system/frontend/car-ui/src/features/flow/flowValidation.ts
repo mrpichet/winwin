@@ -125,8 +125,10 @@ export function validateProblems(problems: FlowProblem[], allowedProjects: strin
       add(e, `${f}.id`, 'รหัสปัญหาว่าง ยาวเกิน หรือซ้ำ');
     }
     ids.add(p.id);
-    required(e, `${f}.name`, p.name, 'ชื่อปัญหา', MAX_NAME);
-    required(e, `${f}.category`, p.category, 'หมวด', MAX_NAME);
+    required(e, `${f}.name`, p.name, 'ชื่อปัญหา', MAX_TEXT);
+    if (p.category.length > MAX_NAME) {
+      add(e, `${f}.category`, `หมวดต้องไม่เกิน ${String(MAX_NAME)} ตัวอักษร`);
+    }
     if (!p.projectCode) {
       add(e, `${f}.projectCode`, 'กรุณาเลือกโครงการ');
     } else if (allowedProjects && !allowedProjects.includes(p.projectCode)) {
@@ -216,16 +218,17 @@ export function validateWeights(groups: ProblemGroup[], weights: Record<string, 
  * @param recommended หมวดที่ระบบแนะนำ
  * @returns ข้อผิดพลาด
  */
-export function validateSelection(groupId: string, reason: string, recommended: string | null): FieldErrors {
+export function validateSelection(groupIds: string[], reason: string, recommended: string | null): FieldErrors {
   const e: FieldErrors = {};
   // Step 1: เลือกหมวด
-  if (!groupId) {
-    add(e, 'groupId', 'กรุณาเลือกหมวดปัญหาที่จะแก้ไข');
+  if (groupIds.length === 0) {
+    add(e, 'groupIds', 'กรุณาเลือกหมวดปัญหาที่จะแก้ไขอย่างน้อยหนึ่งหมวด');
     return e;
   }
   // Step 2: เหตุผลเมื่อไม่ตามผล
-  if (groupId !== recommended && !reason.trim()) {
-    add(e, 'reason', 'เลือกต่างจากผลวิเคราะห์ ต้องระบุเหตุผล');
+  const follows = groupIds.length === 1 && groupIds[0] === recommended;
+  if (!follows && !reason.trim()) {
+    add(e, 'reason', groupIds.length > 1 ? 'เลือกหลายหมวด ต้องระบุเหตุผล' : 'เลือกต่างจากผลวิเคราะห์ ต้องระบุเหตุผล');
   } else if (reason.length > MAX_TEXT) {
     add(e, 'reason', `เหตุผลต้องไม่เกิน ${String(MAX_TEXT)} ตัวอักษร`);
   }

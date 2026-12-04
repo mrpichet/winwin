@@ -106,8 +106,9 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
   const textField = (i: number, it: RootCauseItem, k: 'cause' | 'question' | 'answer' | 'failureMode' | 'effect', label: string) => (
     <label className={`field${err(i, k) ? ' field-error' : ''}`}>
       <span>{label}</span>
-      <input
+      <textarea
         data-testid={`rc-${k}-${String(i)}`}
+        rows={4}
         value={it[k] ?? ''}
         maxLength={500}
         aria-invalid={err(i, k) ? true : undefined}
@@ -221,7 +222,7 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
         {items.length === 0 && <p className="muted">ยังไม่มีรายการ — กด “ให้ระบบสร้าง” หรือ “เพิ่มรายการ”</p>}
         <ol className="stack" data-testid="rc-items">
           {items.map((it, i) => (
-            <li key={it.id} className="rc-item" data-testid={`rc-item-${String(i)}`}>
+            <li key={it.id} className={`rc-item rc-item-${method.toLowerCase()}`} data-testid={`rc-item-${String(i)}`}>
               <div className="rc-meta">
                 <span>
                   {method === 'FIVE_WHYS' ? `Why ${String(i + 1)}` : `#${String(i + 1)}`}{' '}

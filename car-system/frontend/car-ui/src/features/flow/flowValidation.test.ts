@@ -52,7 +52,7 @@ describe('validateProblems (ขั้นที่ 2)', () => {
       [problem('P1', { category: '' }), problem('P1'), problem('P3', { projectCode: 'PRJ-X' }), problem('P4', { weight: 11 })],
       ['PRJ-A'],
     );
-    expect(e['problems[0].category']).toBe('กรุณากรอกหมวด');
+    expect(e['problems[0].category']).toBeUndefined();
     expect(e['problems[1].id']).toContain('ซ้ำ');
     expect(e['problems[2].projectCode']).toContain('นอกขอบเขต');
     expect(e['problems[3].weight']).toContain('1–10');
@@ -83,10 +83,10 @@ describe('validateWeights / validateSelection (ขั้นที่ 4–5)', ()
     expect(validateWeights(groups, { g1: 5 })).toEqual({});
     expect(validateWeights(groups, { g1: 0 })['weights.g1']).toBeDefined();
     expect(validateWeights(groups, {})['weights.g1']).toBeDefined();
-    expect(validateSelection('', '', 'g1').groupId).toBeDefined();
-    expect(validateSelection('g1', '', 'g1')).toEqual({});
-    expect(validateSelection('g2', '  ', 'g1').reason).toContain('ต้องระบุเหตุผล');
-    expect(validateSelection('g2', 'เหตุผล', 'g1')).toEqual({});
+    expect(validateSelection([], '', 'g1').groupIds).toBeDefined();
+    expect(validateSelection(['g1'], '', 'g1')).toEqual({});
+    expect(validateSelection(['g2'], '  ', 'g1').reason).toContain('ต้องระบุเหตุผล');
+    expect(validateSelection(['g1', 'g2'], 'เหตุผล', 'g1')).toEqual({});
   });
 });
 

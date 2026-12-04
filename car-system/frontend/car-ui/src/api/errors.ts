@@ -57,7 +57,7 @@ export class ApiError extends Error {
 /** ข้อความเริ่มต้นภาษาไทยของแต่ละชนิด. */
 const DEFAULT_MESSAGES: Record<ApiErrorKind, string> = {
   validation: 'ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง',
-  forbidden: 'คำขอถูกปฏิเสธ (โทเคนความปลอดภัยหมดอายุ) กรุณาโหลดหน้าใหม่',
+  forbidden: 'คำขอถูกปฏิเสธ กรุณาตรวจสอบสิทธิ์การใช้งาน หรือโหลดหน้าใหม่หากเซสชันหมดอายุ',
   'not-found': 'ไม่พบข้อมูลที่ต้องการ อาจถูกลบหรือรีเซ็ตแล้ว',
   conflict: 'ข้อมูลถูกแก้ไขโดยผู้อื่นระหว่างที่คุณเปิดอ่าน กรุณาโหลดข้อมูลล่าสุด',
   'business-rule': 'ไม่สามารถดำเนินการได้ตามกติกาของระบบ',
@@ -102,7 +102,7 @@ export function toApiError(status: number, problem: ProblemDetail | null): ApiEr
   let message = DEFAULT_MESSAGES[kind];
   if (kind === 'business-rule' && problem?.blockers && problem.blockers.length > 0) {
     message = problem.blockers.join(' / ');
-  } else if (kind !== 'server' && kind !== 'forbidden' && problem?.detail) {
+  } else if (kind !== 'server' && problem?.detail) {
     message = problem.detail;
   }
   return new ApiError(kind, status, message, problem ?? undefined);

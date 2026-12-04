@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { saveEffectiveness } from '../../../api/flowApi';
 import type { MeasureInput } from '../../../api/flowTypes';
 import { EffectivenessChart } from '../../../components/charts/EffectivenessChart';
@@ -23,11 +24,23 @@ interface Row {
 export function Step9Effectiveness({ flow, onSaved, onBack }: StepProps) {
   // Step 1: state
   const eff = flow.effectiveness;
-  const [rows, setRows] = useState<Row[]>(() =>
-    eff?.measures.length
-      ? eff.measures.map((m) => ({ id: m.id, metric: m.metric, before: String(m.before), after: String(m.after), lowerIsBetter: m.lowerIsBetter }))
-      : [{ id: 'm-1', metric: '', before: '', after: '', lowerIsBetter: true }],
-  );
+  const [rows, setRows] = useState<Row[]>(() => {
+    if (eff?.measures.length) {
+      return eff.measures.map((m) => ({ id: m.id, metric: m.metric, before: String(m.before), after: String(m.after), lowerIsBetter: m.lowerIsBetter }));
+    }
+    const selectedIds = flow.selection?.groupIds ?? (flow.selection?.groupId ? [flow.selection.groupId] : []);
+    const baselines = selectedIds.flatMap((groupId) => {
+      const score = flow.analysis?.scores.find((item) => item.groupId === groupId);
+      return score ? [{
+        id: `m-${groupId}`,
+        metric: `ความถี่ปัญหา: ${score.name}`,
+        before: String(score.frequency),
+        after: '',
+        lowerIsBetter: true,
+      }] : [];
+    });
+    return baselines.length ? baselines : [{ id: 'm-1', metric: '', before: '', after: '', lowerIsBetter: true }];
+  });
   const [checkedOn, setCheckedOn] = useState(eff?.checkedOn ?? todayIso());
   const [conclusion, setConclusion] = useState(eff?.conclusion ?? '');
   const { busy, errors, run } = useStepSave();
@@ -49,9 +62,12 @@ export function Step9Effectiveness({ flow, onSaved, onBack }: StepProps) {
       <h2 id="step9-h">ขั้นที่ 9: ตรวจประสิทธิผล</h2>
       <StepErrors errors={errors} keys={['measures', 'checkedOn', 'step']} />
       <fieldset disabled={!flow.canEdit} className="stack">
+        {!eff?.measures.length && rows.some((row) => row.before !== '') && (
+          <p className="hint">ระบบเติมค่าก่อนจากความถี่ของหมวดที่เลือกในขั้นที่ 5 สามารถแก้ไขค่าได้ ส่วนค่าหลังให้กรอกผลหลังดำเนินมาตรการ</p>
+        )}
         <ol className="stack">
           {rows.map((r, i) => (
-            <li key={r.id} className="rc-item" data-testid={`measure-${String(i)}`}>
+            <li key={r.id} className="rc-item measure-row" data-testid={`measure-${String(i)}`}>
               <label className={`field${err(i, 'metric') ? ' field-error' : ''}`}>
                 <span>ตัวชี้วัด *</span>
                 <input
@@ -63,7 +79,7 @@ export function Step9Effectiveness({ flow, onSaved, onBack }: StepProps) {
                     update(i, { metric: e.target.value });
                   }}
                 />
-                {err(i, 'metric') && <small className="error-text">{err(i, 'metric')}</small>}
+                <small className="error-text" aria-live="polite">{err(i, 'metric') || '\u00a0'}</small>
               </label>
               {(['before', 'after'] as const).map((k) => (
                 <label key={k} className={`field${err(i, k) ? ' field-error' : ''}`}>
@@ -80,7 +96,7 @@ export function Step9Effectiveness({ flow, onSaved, onBack }: StepProps) {
                       update(i, { [k]: e.target.value });
                     }}
                   />
-                  {err(i, k) && <small className="error-text">{err(i, k)}</small>}
+                  <small className="error-text" aria-live="polite">{err(i, k) || '\u00a0'}</small>
                 </label>
               ))}
               <label className="field">
@@ -134,6 +150,7 @@ export function Step9Effectiveness({ flow, onSaved, onBack }: StepProps) {
                 setCheckedOn(e.target.value);
               }}
             />
+            {errors.checkedOn && <small className="error-text">{errors.checkedOn}</small>}
           </label>
           <label className="field">
             <span>สรุปผล</span>
@@ -156,6 +173,11 @@ export function Step9Effectiveness({ flow, onSaved, onBack }: StepProps) {
             {eff.conclusion ? ` — ${eff.conclusion}` : ''}
           </p>
           <EffectivenessChart measures={eff.measures} />
+          <div className="button-row no-print">
+            <Link className="btn btn-primary" to={`/flows/${encodeURIComponent(flow.id)}/effectiveness/print`} target="_blank" rel="noopener noreferrer">
+              พิมพ์ / บันทึกผลเป็น PDF
+            </Link>
+          </div>
         </div>
       )}
       <StepNav step={9} busy={busy} canEdit={flow.canEdit} onBack={onBack} primaryLabel="บันทึกผลประสิทธิผล" onPrimary={() => void submit()} />

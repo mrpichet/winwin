@@ -61,10 +61,13 @@ public final class FlowCommands {
     /**
      * ขั้นที่ 5.
      *
-     * @param groupId หมวดที่เลือก
+     * @param groupIds หมวดที่เลือก เรียงตามลำดับ
      * @param reason  เหตุผล (บังคับเมื่อไม่ตามผล)
      */
-    public record Selection(String groupId, String reason) {
+    public record Selection(List<String> groupIds, String reason) {
+        public Selection(String groupId, String reason) {
+            this(groupId == null ? List.of() : List.of(groupId), reason);
+        }
     }
 
     /**

@@ -12,15 +12,36 @@ import { StepErrors, StepNav, useStepSave, type StepProps } from '../stepKit';
 export function Step5Selection({ flow, onSaved, onBack }: StepProps) {
   // Step 1: state (เริ่มจากที่เลือกไว้ หรือหมวดที่ระบบแนะนำ)
   const recommended = flow.analysis?.recommendedGroupId ?? null;
-  const [groupId, setGroupId] = useState<string>(flow.selection?.groupId ?? recommended ?? '');
+  const savedGroupIds = flow.selection?.groupIds ?? [];
+  const initialGroupIds = savedGroupIds.length > 0
+    ? savedGroupIds
+    : flow.selection?.groupId
+      ? [flow.selection.groupId]
+      : recommended
+        ? [recommended]
+        : [];
+  const [groupIds, setGroupIds] = useState<string[]>(initialGroupIds);
   const [reason, setReason] = useState<string>(flow.selection?.reason ?? '');
   const { busy, errors, run } = useStepSave();
   const scores = flow.analysis?.scores ?? [];
-  const differs = groupId !== '' && groupId !== recommended;
+  const differs = !(groupIds.length === 1 && groupIds[0] === recommended);
+  const toggle = (id: string, checked: boolean) => {
+    setGroupIds((current) => checked ? [...current, id] : current.filter((value) => value !== id));
+  };
+  const move = (index: number, delta: number) => {
+    setGroupIds((current) => {
+      const target = index + delta;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      const [item] = next.splice(index, 1);
+      if (item !== undefined) next.splice(target, 0, item);
+      return next;
+    });
+  };
   // Step 2: บันทึก
   const submit = async () => {
     const r = differs ? reason.trim() : '';
-    const saved = await run(validateSelection(groupId, r, recommended), () => saveSelection(flow.id, flow.version, groupId, r || null));
+    const saved = await run(validateSelection(groupIds, r, recommended), () => saveSelection(flow.id, flow.version, groupIds, r || null));
     if (saved) onSaved(saved, true);
   };
   // Step 3: render
@@ -35,35 +56,87 @@ export function Step5Selection({ flow, onSaved, onBack }: StepProps) {
       )}
       <StepErrors errors={errors} keys={['step']} />
       <fieldset disabled={!flow.canEdit} className="stack">
-        <fieldset className="stack" aria-describedby={errors.groupId ? 'sel-err' : undefined}>
-          <legend>หมวดปัญหา (เรียงตาม Score)</legend>
-          {scores.map((s) => (
-            <label key={s.groupId} className="selection-option check">
-              <input
-                type="radio"
-                name="selection"
-                data-testid={`select-${s.groupId}`}
-                checked={groupId === s.groupId}
-                onChange={() => {
-                  setGroupId(s.groupId);
-                }}
-              />
-              <span>
-                <strong>{s.name}</strong> · ความถี่ {s.frequency} × น้ำหนัก {formatNumber(s.weight)} = Score {formatNumber(s.score)}
-                {s.groupId === recommended && <span className="badge badge-success"> ตามผลวิเคราะห์</span>}
-              </span>
-            </label>
-          ))}
-          {errors.groupId && (
+        <fieldset className="stack" aria-describedby={errors.groupIds || errors.groupId ? 'sel-err' : undefined}>
+          <legend>เลือกหมวดปัญหาที่จะแก้ (เรียงตาม Score, เลือกได้หลายหมวด)</legend>
+          <div className="table-wrap">
+            <table className="table table-compact selection-table" data-testid="selection-table">
+              <caption className="visually-hidden">เลือกหมวดปัญหาที่จะแก้</caption>
+              <thead>
+                <tr>
+                  <th scope="col">เลือก</th>
+                  <th scope="col">หมวดปัญหา</th>
+                  <th scope="col">ความถี่</th>
+                  <th scope="col">น้ำหนัก</th>
+                  <th scope="col">Score</th>
+                  <th scope="col">ผลวิเคราะห์</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scores.map((s) => (
+                  <tr key={s.groupId}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`เลือก ${s.name}`}
+                        data-testid={`select-${s.groupId}`}
+                        checked={groupIds.includes(s.groupId)}
+                        onChange={(e) => {
+                          toggle(s.groupId, e.target.checked);
+                        }}
+                      />
+                    </td>
+                    <td><strong>{s.name}</strong></td>
+                    <td className="num">{s.frequency}</td>
+                    <td className="num">{formatNumber(s.weight)}</td>
+                    <td className="num">{formatNumber(s.score)}</td>
+                    <td>{s.groupId === recommended ? <span className="badge badge-success">แนะนำ</span> : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {groupIds.length > 0 && (
+            <div className="selection-order" aria-label="ลำดับการแก้ไข">
+              <strong>ลำดับการแก้ไข</strong>
+              <div className="table-wrap">
+                <table className="table table-compact selection-order-table" data-testid="selection-order-table">
+                  <caption className="visually-hidden">ลำดับการแก้ไขหมวดปัญหา</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">ลำดับ</th>
+                      <th scope="col">หมวดปัญหา</th>
+                      <th scope="col">ปรับลำดับ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groupIds.map((id, index) => {
+                      const selected = scores.find((score) => score.groupId === id);
+                      return (
+                        <tr key={id}>
+                          <td className="num"><strong>{index + 1}</strong></td>
+                          <td>{selected?.name ?? id}</td>
+                          <td>
+                            <button type="button" className="btn btn-link" aria-label={`เลื่อน ${selected?.name ?? id} ขึ้น`} disabled={index === 0} onClick={() => { move(index, -1); }}>ขึ้น</button>
+                            <button type="button" className="btn btn-link" aria-label={`เลื่อน ${selected?.name ?? id} ลง`} disabled={index === groupIds.length - 1} onClick={() => { move(index, 1); }}>ลง</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {(errors.groupIds || errors.groupId) && (
             <small id="sel-err" className="error-text">
-              {errors.groupId}
+              {errors.groupIds || errors.groupId}
             </small>
           )}
         </fieldset>
         {differs && (
           <label className={`field${errors.reason ? ' field-error' : ''}`}>
             <span>
-              เหตุผลที่เลือกต่างจากผลวิเคราะห์<span aria-hidden="true" className="required"> *</span>
+              เหตุผลที่เลือกหลายหมวดหรือเลือกต่างจากผลวิเคราะห์<span aria-hidden="true" className="required"> *</span>
             </span>
             <textarea
               data-testid="selection-reason"

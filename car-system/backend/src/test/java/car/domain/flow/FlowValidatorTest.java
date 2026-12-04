@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -40,14 +41,14 @@ class FlowValidatorTest {
     }
 
     @Test
-    @DisplayName("ขั้นที่ 2: ชื่อ หมวด โครงการในขอบเขต ความถี่ น้ำหนัก 1–10")
+    @DisplayName("ขั้นที่ 2: ชื่อ โครงการในขอบเขต ความถี่ น้ำหนัก 1–10; หมวดเว้นว่างได้")
     void problems() {
         FlowScope scope = new FlowScope(CarLevel.PROJECT, ScopeMode.PROJECTS, List.of("PRJ-A"), null, null);
         assertTrue(has(FlowValidator.problems(List.of(), null, scope, PROJECTS), "problems"));
         List<FieldError> e = FlowValidator.problems(List.of(
                 new FlowProblem("1", "", "", "PRJ-B", null, -1, 11)), null, scope, PROJECTS);
         assertTrue(has(e, "problems[0].name"));
-        assertTrue(has(e, "problems[0].category"));
+        assertFalse(has(e, "problems[0].category"));
         assertTrue(has(e, "problems[0].projectCode"));
         assertTrue(has(e, "problems[0].frequency"));
         assertTrue(has(e, "problems[0].weight"));
@@ -79,7 +80,7 @@ class FlowValidatorTest {
         assertTrue(FlowValidator.selection("g1", null, "g1", gs).isEmpty());
         assertTrue(has(FlowValidator.selection("g2", " ", "g1", gs), "reason"));
         assertTrue(FlowValidator.selection("g2", "ลูกค้าร้องเรียนมากกว่า", "g1", gs).isEmpty());
-        assertTrue(has(FlowValidator.selection(null, null, "g1", gs), "groupId"));
+        assertTrue(has(FlowValidator.selection(List.of(), null, "g1", gs), "groupIds"));
     }
 
     @Test

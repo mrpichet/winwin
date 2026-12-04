@@ -131,8 +131,8 @@ test('Project CAR: ครบ 9 ขั้น พร้อมการตรวจ
 
   // Step 5: เลือกต่างจากผลวิเคราะห์ต้องมีเหตุผล
   await expect(page.getByTestId('step5')).toBeVisible();
-  const options = page.getByTestId('step5').getByRole('radio');
-  const recommended = page.getByTestId('step5').locator('label', { hasText: 'ตามผลวิเคราะห์' }).getByRole('radio');
+  const options = page.getByTestId('step5').getByRole('checkbox');
+  const recommended = page.getByTestId('step5').locator('label', { hasText: 'ตามผลวิเคราะห์' }).getByRole('checkbox');
   await expect(recommended).toBeChecked();
   await options.last().check();
   await expectBlocked(page, 5, 'เลือกต่างจากผลวิเคราะห์ ต้องระบุเหตุผล');

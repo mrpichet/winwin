@@ -128,11 +128,17 @@ public final class FlowDtos {
      * ขั้นที่ 5.
      *
      * @param version version
-     * @param groupId หมวดที่เลือก
+     * @param groupIds หมวดที่เลือกตามลำดับ
+     * @param groupId  หมวดเดี่ยวจาก client รุ่นเก่า
      * @param reason  เหตุผล
      */
-    public record SelectionBody(@NotNull(message = VERSION_REQUIRED) Long version, @Size(max = 100) String groupId,
-                                @Size(max = 2000) String reason) {
+    public record SelectionBody(@NotNull(message = VERSION_REQUIRED) Long version,
+                                @Size(max = 500) List<@Size(max = 100) String> groupIds,
+                                @Size(max = 100) String groupId, @Size(max = 2000) String reason) {
+        public List<String> selectedGroupIds() {
+            if (groupIds != null) return groupIds;
+            return groupId == null ? List.of() : List.of(groupId);
+        }
     }
 
     /**

@@ -29,10 +29,12 @@ function initial(flow: FlowDetail | null): ScopeInput {
 export function Step1Scope({
   flow,
   canEdit = true,
+  canCreateOrganization = true,
   onSaved,
 }: {
   flow: FlowDetail | null;
   canEdit?: boolean;
+  canCreateOrganization?: boolean;
   onSaved: (flow: FlowDetail, next: boolean) => void;
 }) {
   // Step 1: state และรายชื่อโครงการ
@@ -75,6 +77,11 @@ export function Step1Scope({
         </p>
       )}
       <StepErrors errors={errors} keys={['level', 'mode', 'step']} />
+      {!flow && form.level === 'ORGANIZATION' && !canCreateOrganization && (
+        <p className="banner banner-warning" role="note" data-testid="organization-create-permission">
+          Organization CAR สร้างได้เฉพาะ EPG หรือผู้ดูแลระบบ กรุณาเปลี่ยนผู้ใช้ในเมนู “ทำงานในนามของ” หรือเลือก Project CAR
+        </p>
+      )}
       <fieldset disabled={!canEdit} className="stack">
         <FormField label="ชื่อ CAR" required error={errors.title}>
           <input
@@ -200,7 +207,13 @@ export function Step1Scope({
           ))}
         </fieldset>
       </fieldset>
-      <StepNav step={1} busy={busy} canEdit={canEdit} primaryLabel={flow ? 'บันทึกและไปขั้นถัดไป' : 'สร้างและไปขั้นถัดไป'} onPrimary={() => void submit()} />
+      <StepNav
+        step={1}
+        busy={busy}
+        canEdit={canEdit && (flow !== null || form.level !== 'ORGANIZATION' || canCreateOrganization)}
+        primaryLabel={flow ? 'บันทึกและไปขั้นถัดไป' : 'สร้างและไปขั้นถัดไป'}
+        onPrimary={() => void submit()}
+      />
     </section>
   );
 }

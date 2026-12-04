@@ -215,6 +215,62 @@ legend {
   min-width: 10rem;
 }
 
+.theme-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.theme-control-label {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.4rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  background: var(--surface-2);
+}
+
+.theme-toggle-track {
+  display: inline-flex;
+  align-items: center;
+  width: 2.2rem;
+  height: 1.2rem;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--border);
+  transition: background-color 160ms ease;
+}
+
+.theme-toggle[aria-checked='true'] .theme-toggle-track {
+  background: var(--primary);
+}
+
+.theme-toggle-thumb {
+  width: .9rem;
+  height: .9rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transition: transform 160ms ease;
+}
+
+.theme-toggle[aria-checked='true'] .theme-toggle-thumb {
+  transform: translateX(1rem);
+}
+
 .app-main {
   flex: 1;
   width: 100%;
@@ -522,6 +578,17 @@ legend {
   margin-bottom: var(--space-3);
 }
 
+.flow-step .field:has(> input, > select, > textarea):not(:has(> .error-text))::after {
+  content: '';
+  display: block;
+  min-height: 1.25em;
+}
+
+.flow-step .field > .error-text {
+  display: block;
+  line-height: 1.25;
+}
+
 .field label {
   font-weight: var(--font-weight-strong);
 }
@@ -608,6 +675,11 @@ legend {
   -webkit-overflow-scrolling: touch;
 }
 
+.flow-step .table-wrap {
+  max-height: min(70vh, 52rem);
+  overflow: auto;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -631,6 +703,13 @@ legend {
   background: var(--surface-2);
   font-weight: var(--font-weight-strong);
   white-space: nowrap;
+}
+
+.flow-step .drag-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
 }
 
 .table-compact th,
@@ -1447,6 +1526,43 @@ legend {
   padding: 0;
   display: grid;
   gap: var(--space-1);
+  max-height: 34vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.unassigned-panel {
+  min-width: 0;
+}
+
+.unassigned-table-wrap {
+  max-height: 65vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.unassigned-table {
+  min-width: 68rem;
+}
+
+.unassigned-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+}
+
+.unassigned-select-cell {
+  width: 3rem;
+  text-align: center !important;
+}
+
+.unassigned-table select {
+  min-width: 12rem;
+}
+
+.unassigned-panel > .button-row {
+  margin-top: var(--space-3);
 }
 
 .group-card li {
@@ -1497,12 +1613,47 @@ legend {
   align-items: end;
 }
 
+.measure-row {
+  grid-template-columns: minmax(220px, 1.2fr) repeat(2, minmax(170px, 1fr)) minmax(220px, 1.2fr) auto;
+  align-items: start;
+}
+
+.measure-row .field {
+  min-width: 0;
+}
+
 .rc-item .rc-meta {
   grid-column: 1 / -1;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-2);
+}
+
+@media (max-width: 900px) {
+  .measure-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .measure-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.rc-item .field:has(textarea),
+.rc-item-fishbone .field {
+  grid-column: 1 / -1;
+}
+
+.rc-item textarea {
+  field-sizing: content;
+  min-height: 6rem;
+  max-height: 20rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 ul.stack {
@@ -1532,6 +1683,27 @@ ol.stack {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--divider);
   border-radius: var(--radius-sm);
+}
+
+.selection-order {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.selection-table {
+  min-width: 38rem;
+}
+
+.selection-order-table {
+  min-width: 28rem;
+}
+
+.selection-order-table td:last-child {
+  white-space: nowrap;
 }
 
 @media (max-width: 640px) {
