@@ -73,24 +73,3 @@ export function useSession(): SessionValue {
   }
   return ctx;
 }
-
-/**
- * Provider สำหรับทดสอบ (กำหนดค่าเองได้).
- * @param props ค่าและ children
- * @returns JSX
- */
-export function TestSessionProvider({ value, children }: { value: Partial<SessionValue>; children: ReactNode }) {
-  // Step 1: เติมค่าเริ่มต้น
-  const full: SessionValue = {
-    actor: null,
-    users: [],
-    yearFormat: 'BE',
-    ready: true,
-    error: null,
-    setActor: () => Promise.resolve(),
-    refresh: () => Promise.resolve(),
-    userName: (id) => id ?? '-',
-    ...value,
-  };
-  return <SessionContext.Provider value={full}>{children}</SessionContext.Provider>;
-}

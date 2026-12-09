@@ -22,7 +22,7 @@ import java.util.stream.Stream;
  * อ่าน/เขียนไฟล์ snapshot: เขียนแบบ atomic (ไฟล์ชั่วคราวแล้ว move ทับ), สำรองไฟล์เดิมก่อนเขียนทับ
  * (เก็บล่าสุด N ชุด) และ migrate ไฟล์เวอร์ชันเก่าตอนอ่าน.
  */
-public class SnapshotFile {
+public class SnapshotFile implements SnapshotStorage {
 
     private static final Logger LOG = Logger.getLogger(SnapshotFile.class.getName());
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");

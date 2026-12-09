@@ -42,4 +42,12 @@ public interface FlowRepository {
      * @throws car.domain.error.VersionConflictException เมื่อ version ไม่ตรง
      */
     CarFlow updateFlow(CarFlow flow, long expectedVersion);
+
+    /**
+     * ลบ CAR Flow หลังตรวจ version ที่ผู้ใช้เห็น.
+     *
+     * @param id รหัส flow
+     * @param expectedVersion version ที่ผู้ใช้เห็น
+     */
+    void deleteFlow(String id, long expectedVersion);
 }

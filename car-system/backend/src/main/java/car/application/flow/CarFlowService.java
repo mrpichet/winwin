@@ -130,7 +130,7 @@ public class CarFlowService {
                 .filter(f -> FlowAccessPolicy.canView(actor, f.scope()))
                 .sorted(Comparator.comparing(CarFlow::updatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(f -> new FlowListItem(f.id(), f.code(), f.title(), f.level(), scopeLabel(f.scope()), f.completedStep(),
-                        f.updatedAt()))
+                        f.updatedAt(), f.version(), FlowAccessPolicy.canEdit(actor, f.scope())))
                 .toList();
     }
 
@@ -148,6 +148,18 @@ public class CarFlowService {
             throw new AccessDeniedException("คุณไม่มีสิทธิ์ดู CAR นี้ (" + scopeLabel(flow.scope()) + ")");
         }
         return detail(flow, actor);
+    }
+
+    /** ลบ CAR Flow ที่ผู้ใช้มีสิทธิ์แก้ไข โดยตรวจ version ก่อนลบและบันทึก audit log. */
+    public void delete(String id, long version) {
+        User actor = requireActor();
+        CarFlow flow = load(id);
+        requireEdit(actor, flow.scope());
+        if (flow.version() != version) {
+            throw new VersionConflictException(version, flow.version());
+        }
+        flows.deleteFlow(id, version);
+        log(actor, flow, "FLOW_DELETE", "ลบ CAR Flow");
     }
 
     /**

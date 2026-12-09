@@ -261,6 +261,8 @@ export interface FlowListItem {
   scopeLabel: string;
   completedStep: number;
   updatedAt: string;
+  version: number;
+  canEdit: boolean;
 }
 
 /** คำขอขั้นที่ 1 (ScopeBody) */

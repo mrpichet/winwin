@@ -1,0 +1,10 @@
+.git
+.idea
+.vscode
+**/node_modules
+**/target
+**/dist
+**/test-results
+**/playwright-report
+backend/data
+**/*.log

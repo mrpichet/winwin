@@ -25,7 +25,7 @@ car-system/
 │   └── src/main/java/car/
 │       ├── domain/          โมเดล กติกา เครื่องคำนวณ, flow/ (CarFlow, ChiSquareTest, FlowValidator, rootcause/) — Java ล้วน
 │       ├── application/     use case (CarWorkflowService, CarFlowService, ...) และ port (interface)
-│       ├── infrastructure/  ที่เก็บข้อมูลในหน่วยความจำ + JSON snapshot (schema v4), seed, สถิติ, llm/
+│       ├── infrastructure/  persistence ผ่าน Spring Data JPA/Microsoft SQL Server (NVARCHAR JSON snapshot), seed, สถิติ, llm/
 │       └── api/             REST API, DTO + Jakarta Validation, security, ให้บริการหน้าเว็บ (SPA)
 ├── frontend/car-ui/         Vite + React + TypeScript (CSS, ตารางลากคอลัมน์ และกราฟ SVG เขียนเอง)
 │   └── src/styles/tokens.css  design tokens ที่เดียว (สี/ฟอนต์/ระยะ/มุม/เงา, ผ่าน WCAG AA)
@@ -49,8 +49,44 @@ car-system/
 | JDK | 25 (ตั้ง `JAVA_HOME` ให้ชี้ไปที่ JDK 25) |
 | Node.js | 22.22 ขึ้นไป (ทดสอบกับ 22.23.5) และ npm 10 |
 | Maven | ไม่ต้องติดตั้ง ใช้ `./mvnw` ที่มากับโปรเจกต์ |
+| Docker | Docker Engine พร้อม Docker Compose plugin (สำหรับรันทั้งระบบใน container) |
 
-ไม่ใช้ Docker
+### รันทั้งระบบด้วย Docker
+
+```powershell
+cd car-system
+if (-not (Test-Path .env)) { New-Item -ItemType File .env | Out-Null }
+notepad .env # ตั้ง MSSQL_SA_PASSWORD เป็นรหัสผ่านที่แข็งแรง
+# ถ้ามี PostgreSQL data ที่ต้องการย้าย ให้ทำ export ตามหัวข้อด้านล่างก่อน
+docker compose up --build -d
+```
+
+เปิดเว็บที่ `http://localhost:8080`; ดู log ด้วย `docker compose logs -f app` และหยุดระบบด้วย `docker compose down` (ข้อมูล SQL Server ยังอยู่ใน volume `car-sqlserver-data`). อย่าใช้ `docker compose down -v` หากต้องการเก็บข้อมูล
+
+Compose build frontend และ backend เป็น image เดียว รอ SQL Server healthy และสร้าง `car_system` กับ `car_system_test` ก่อนเริ่มแอป
+
+### ย้าย snapshot จาก PostgreSQL เดิม
+
+การเปลี่ยน JDBC ไม่ได้ย้ายข้อมูล PostgreSQL ให้โดยอัตโนมัติ ก่อนปิดหรือลบ container เดิม ให้ export แบบอ่านอย่างเดียว:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\export-postgres-snapshot.ps1
+```
+
+สคริปต์สร้างไฟล์ชื่อใหม่ใน `backend/data` โดยไม่แก้ฐานเดิมหรือเขียนทับไฟล์ จากนั้นตั้งค่า `CAR_DATA_FILE=/app/data/postgres-snapshot-<timestamp>.json` ใน `.env` ก่อนเริ่ม app ครั้งแรก เพื่อให้ระบบ import snapshot เข้า SQL Server ที่ยังว่าง ตรวจข้อมูลใน SSMS ก่อนสลับมาใช้งานจริง
+
+### รัน backend จากเครื่อง (local)
+
+```powershell
+cd car-system
+if (-not (Test-Path .env)) { New-Item -ItemType File .env | Out-Null } # ตั้ง MSSQL_SA_PASSWORD ก่อน
+docker compose up -d sqlserver sqlserver-init
+$env:MSSQL_SA_PASSWORD = 'ใส่ค่าเดียวกับใน .env'
+cd backend
+.\mvnw.cmd spring-boot:run
+```
+
+Flyway ใช้ migration เฉพาะ SQL Server ที่ `db/migration/sqlserver`; migration PostgreSQL เดิมยังเก็บไว้ที่ `db/migration` เพื่อคงประวัติเดิม
 
 ## เริ่มใช้งาน
 
@@ -99,7 +135,11 @@ cd car-system
 | ตัวแปร | ค่าเริ่มต้น | ความหมาย |
 |---|---|---|
 | `PORT` | `8080` | พอร์ต HTTP |
-| `CAR_DATA_FILE` | `./data/car-data.json` | ไฟล์ JSON snapshot (เขียนแบบ atomic: เขียนไฟล์ชั่วคราวแล้ว move) |
+| `DATABASE_URL` | `jdbc:sqlserver://localhost:1433;databaseName=car_system;encrypt=true;trustServerCertificate=true` | JDBC URL ของ SQL Server |
+| `DATABASE_USER` / `MSSQL_SA_PASSWORD` | `sa` / กำหนดใน `.env` | SQL Server Authentication; ห้าม commit รหัสผ่านจริง |
+| `APP_PORT` | `8080` | พอร์ตหน้าเว็บที่ host เปิดให้เข้าถึงเมื่อใช้ Compose |
+| `SQLSERVER_PORT` | `1433` | พอร์ต SQL Server ที่ host เปิดให้เข้าถึงเมื่อใช้ Compose |
+| `CAR_DATA_FILE` | `./data/car-data.json` | ไฟล์เดิมสำหรับนำเข้าฐานข้อมูลครั้งแรก |
 | `CAR_DATA_BACKUP_COUNT` | `10` | จำนวนไฟล์สำรองล่าสุดที่เก็บไว้ |
 | `CAR_TIMEZONE` | `Asia/Bangkok` | เขตเวลาของระบบ |
 | `CAR_LLM_ENABLED` | `false` | เปิดตัวสร้างสาเหตุรากด้วย Claude (ขั้นที่ 6 ของ CAR Flow) ต้องตั้ง `ANTHROPIC_API_KEY` ด้วย ถ้าไม่มี key ระบบใช้ตัวสร้างแบบกฎ |
@@ -242,10 +282,11 @@ osv-scanner scan source -r .
 - เปลี่ยน `SessionCurrentUserService` ให้อ่านผู้ใช้จาก `SecurityContext` (เช่น OIDC/SAML ขององค์กร) ชั้น application/domain ไม่ต้องแก้ เพราะเข้าถึงผู้ใช้ผ่าน `CurrentUserService` เท่านั้น
 - ใน `SecurityConfig` เปลี่ยน `permitAll()` เป็น `authenticated()` แล้วเลิกใช้หรือจำกัด dropdown "ทำงานในนามของ" ให้ผู้ดูแลระบบใช้ impersonate พร้อมบันทึก `onBehalfOf`
 
-**ย้ายไปฐานข้อมูลจริง**
-- เขียน implementation ใหม่ของ `CarRepository`, `SettingsRepository`, `AuditLogRepository`, `DataAdminPort` ใน `car.infrastructure` (เช่น JDBC/JPA) แล้วเปลี่ยน bean ใน `CoreConfig`
-- ใช้คอลัมน์ `version` ทำ optimistic locking (`UPDATE ... WHERE id = ? AND version = ?`) — สัญญา 409 ของ API คงเดิม
-- นำเข้าข้อมูลครั้งแรกจากไฟล์ JSON snapshot ปัจจุบัน
+**Persistence ปัจจุบัน**
+- ใช้ Spring Data JPA + Microsoft SQL Server เก็บ application snapshot ทั้งชุดเป็น NVARCHAR JSON และนำเข้าไฟล์ snapshot เดิมเมื่อเริ่มระบบครั้งแรก
+- `docs/er-diagram.md` เป็น logical model ของ snapshot เดิม; การแยกเป็น relational tables ตาม ER diagram ยังเป็นขั้นถัดไป
+- ปัจจุบันการควบคุม version และ write lock ยังอยู่ใน repository process เดียว
+
 
 **MCP server สำหรับ AI**
 - ประกอบ service จาก `car.application` ชุดเดียวกับ REST แล้ว implement `CurrentUserService` ที่คืน `Channel.MCP` และ `onBehalfOf` = ผู้ใช้ที่มอบหมายงาน

@@ -11,7 +11,7 @@ flowchart LR
         API["car.api<br/>Controller · DTO + Jakarta Validation<br/>ProblemDetail · Security · SPA"]
         APP["car.application<br/>CarWorkflowService · CarFlowService<br/>Query/Report/Settings services · ports"]
         DOM["car.domain (Java ล้วน)<br/>model · rules · calc<br/>flow (CarFlow, ChiSquareTest, FlowValidator, rootcause)"]
-        INF["car.infrastructure<br/>InMemoryCarRepository + JSON snapshot<br/>SnapshotMigrator v4 · seed · stats · llm"]
+        INF["car.infrastructure<br/>InMemoryCarRepository + Spring Data JPA<br/>SQL Server NVARCHAR JSON snapshot · seed · stats · llm"]
     end
     UI -- "same-origin /api/v1 + CSRF" --> API
     API --> APP --> DOM
@@ -44,7 +44,7 @@ flowchart LR
 | `car.domain.flow.rootcause` | sealed `RootCauseAnalysis` / `RootCauseItem` (Fishbone/5 Whys/FMEA), `RootCauseGenerator`, `RuleBasedRootCauseGenerator`, `RootCauseSchema`, `RootCauseMerger` |
 | `car.application.service`, `.query`, `.command`, `.support`, `.port` | use case ของ CAR เดิม, ports (`CarRepository`, `FlowRepository`, `ProblemRecordRepository`, ...) |
 | `car.application.flow` | `CarFlowService` (จุดแก้ไขเดียวของ CAR Flow), `FlowCommands`, `FlowViews`, `FallbackRootCauseGenerator` |
-| `car.infrastructure.store` | `InMemoryCarRepository`, `SnapshotFile`, `SnapshotMigrator`, `JsonMappers` |
+| `car.infrastructure.store` | `InMemoryCarRepository`, `JpaSnapshotStorage`, Spring Data JPA row/repository, legacy `SnapshotFile` importer |
 | `car.infrastructure.llm` | `LlmRootCauseGenerator`, `LlmTransport`, `JdkHttpLlmTransport` |
 | `car.infrastructure.seed`, `.stats` | ข้อมูลตัวอย่าง (`SeedData`, `FlowSeed`), `CommonsMathStatisticsService` |
 | `car.api.*` | `controller` (รวม `FlowController`), `dto` (รวม `FlowDtos`), `config` (`CoreConfig`, `FlowConfig`), `security`, `web` |
@@ -59,17 +59,17 @@ CAR Flow ใช้ลำดับเดียวกัน (ผู้กระท
    2. โหลดสำเนา CAR และตรวจ `version` (ไม่ตรงได้ 409)
    3. เรียก `CarRules.canTransition(car, request, ctx)` — ถ้ามี blockers ได้ 422 พร้อมข้อความไทย
    4. ทำ side effect (เช่น เปิดรอบใหม่, บันทึก previousStatus, ปิดรอบ)
-   5. `repo.update(car, expectedVersion)` ภายใต้ write lock (version +1) และเขียน snapshot แบบ atomic
+   5. `repo.update(car, expectedVersion)` ภายใต้ write lock (version +1) และบันทึก snapshot ลง SQL Server NVARCHAR JSON ผ่าน JPA
    6. เขียน `AuditEntry` (actor, channel UI/API/MCP/SYSTEM, onBehalfOf)
 3. Controller ตอบ `CarDetailResponse` ที่คำนวณ transitions ใหม่
 
 ## การเก็บข้อมูล
 
-- ข้อมูลทั้งหมดอยู่ในหน่วยความจำหลัง interface (`CarRepository` ฯลฯ) ป้องกันด้วย `ReentrantReadWriteLock`; อ่านคืน deep copy เสมอ
-- ทุกการแก้ไขเขียน snapshot JSON (Jackson) แบบ atomic: เขียนไฟล์ชั่วคราวในโฟลเดอร์เดียวกัน → `ATOMIC_MOVE`
-- ก่อนเขียนทับ สำรองไฟล์เดิมไปที่ `backups/` และเก็บล่าสุด N ไฟล์ (`car.data.backup-count`)
-- `schemaVersion` (ปัจจุบัน 4) — ตอนอ่าน `SnapshotMigrator` ย้ายข้อมูลทีละขั้น (v1→v2→v3→v4) และสำรองไฟล์เดิมด้วย tag `migrate-vN` (รายละเอียด v4 และ ER diagram ใน [er-diagram.md](er-diagram.md))
-- `POST /seed/reset` สำรองไฟล์ (tag `before-reset`) แล้วโหลดข้อมูลตัวอย่าง
+- `InMemoryCarRepository` รักษาพฤติกรรม ports ปัจจุบันและ lock ภายใน process; ทุก mutation เขียน snapshot ทั้งชุดผ่าน `JpaSnapshotStorage` ไปยังตาราง `car_snapshot` ชนิด NVARCHAR(MAX) JSON
+- Spring Data JPA จัดการ persistence; Flyway สร้างตาราง และ Hibernate ตรวจ schema ด้วย `ddl-auto=validate`
+- เมื่อฐานข้อมูลยังว่าง ระบบอ่าน `backend/data/car-data.json` (รวม snapshot migration เดิม) แล้วนำเข้า Microsoft SQL Server ครั้งเดียว; หลังมี row แล้ว Microsoft SQL Server เป็นแหล่งข้อมูลหลัก
+- `docs/er-diagram.md` เป็น logical model ของเนื้อหา snapshot เดิม ไม่ใช่ schema relational ที่ normalize แล้ว; การแยกเป็นตารางตาม entity ใน diagram ยังไม่เสร็จ
+- `POST /seed/reset` โหลด seed แล้วบันทึก snapshot ลง Microsoft SQL Server; การสำรองไฟล์เดิมยังรองรับผ่านไฟล์ legacy
 
 ## ความปลอดภัย (ภายในเครือข่ายเท่านั้น)
 
@@ -77,7 +77,7 @@ CAR Flow ใช้ลำดับเดียวกัน (ผู้กระท
 - CSRF แบบ cookie-to-header (`XSRF-TOKEN` → `X-XSRF-TOKEN`), CSP `script-src 'self'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, ไม่เปิด CORS
 - Session cookie HttpOnly + SameSite=Lax; actuator เปิดเฉพาะ `health`
 - ลิงก์หลักฐานรับเฉพาะ http/https; CSV export ป้องกัน formula injection
-- CAR Flow: สิทธิ์ระดับ Organization/Project ตรวจที่ backend ทุกคำขอ (403 `forbidden`); รหัสใน path ตรวจด้วย `@Pattern`; ไม่มี SQL (ไม่มีฐานข้อมูล) และ React escape ข้อความทุกจุด (ไม่ใช้ `dangerouslySetInnerHTML`)
+- CAR Flow: สิทธิ์ระดับ Organization/Project ตรวจที่ backend ทุกคำขอ (403 `forbidden`); รหัสใน path ตรวจด้วย `@Pattern`; persistence ใช้ JPA parameters และ React escape ข้อความทุกจุด (ไม่ใช้ `dangerouslySetInnerHTML`)
 - LLM: ปิดเป็นค่าเริ่มต้น, API key อ่านจาก environment `ANTHROPIC_API_KEY` เท่านั้น, ต้องติ๊กยินยอมทุกครั้ง, ส่งรายละเอียดปัญหาเมื่อเปิด `send-problem-details` เท่านั้น, ข้อมูลปัญหาถูกครอบเป็นข้อมูล (กัน prompt injection) และผลลัพธ์ผ่าน schema เดียวกับข้อมูลผู้ใช้
 
 ## เวลาและรูปแบบวันที่
@@ -91,10 +91,9 @@ CAR Flow ใช้ลำดับเดียวกัน (ผู้กระท
 - เปลี่ยน `SessionCurrentUserService` ให้อ่านผู้ใช้จาก `SecurityContext` (เช่น OIDC/SAML) แทน session attribute — ชั้น application/domain ไม่ต้องแก้
 - ใน `SecurityConfig` เปลี่ยน `permitAll()` เป็น `authenticated()` และกำหนดสิทธิ์ตามบทบาท, ปิด dropdown "ทำงานในนามของ" หรือจำกัดให้ผู้ดูแลระบบใช้เพื่อ impersonate พร้อมบันทึก `onBehalfOf`
 
-### ย้ายไปฐานข้อมูลจริง
-- เขียน implementation ใหม่ของ `CarRepository`, `SettingsRepository`, `AuditLogRepository`, `DataAdminPort` (เช่น JDBC/JPA) ใน infrastructure
-- ใช้คอลัมน์ `version` สำหรับ optimistic locking (`UPDATE ... WHERE id=? AND version=?`) แทน write lock
-- ใช้ snapshot JSON ปัจจุบันเป็นแหล่งนำเข้าข้อมูลครั้งแรก
+### ทำ relational schema ให้ครบตาม ER diagram
+- ปัจจุบัน Microsoft SQL Server เก็บ snapshot ทั้งชุดใน NVARCHAR(MAX) JSON ผ่าน JPA เพื่อให้ย้ายจากไฟล์เดิมได้ครบ
+- ขั้นต่อไปคือแยก aggregate และลูกตาม [ER diagram](er-diagram.md) เป็นตาราง relational และย้าย version check ไป optimistic locking ระดับฐานข้อมูล
 
 ### MCP server (ยังไม่ได้ทำ)
 - ประกอบ service จากโมดูล application เดียวกัน (ดู `CoreConfig`) และ implement `CurrentUserService` ที่คืน `Channel.MCP` และ `onBehalfOf` = ผู้ใช้ที่มอบหมาย

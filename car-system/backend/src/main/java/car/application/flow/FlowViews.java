@@ -42,7 +42,7 @@ public final class FlowViews {
      * @param updatedAt     แก้ไขล่าสุด
      */
     public record FlowListItem(String id, String code, String title, CarLevel level, String scopeLabel, int completedStep,
-                               OffsetDateTime updatedAt) {
+                               OffsetDateTime updatedAt, long version, boolean canEdit) {
     }
 
     /**

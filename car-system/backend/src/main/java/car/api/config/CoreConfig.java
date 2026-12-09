@@ -11,11 +11,12 @@ import car.infrastructure.seed.SeedData;
 import car.infrastructure.stats.CommonsMathStatisticsService;
 import car.infrastructure.store.InMemoryCarRepository;
 import car.infrastructure.store.JsonMappers;
-import car.infrastructure.store.SnapshotFile;
+import car.infrastructure.store.RelationalFlowRepository;
+import car.infrastructure.store.SnapshotStorage;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.nio.file.Path;
+
 import java.time.Clock;
 import java.time.ZoneId;
 
@@ -27,30 +28,9 @@ import java.time.ZoneId;
 @Configuration
 public class CoreConfig {
 
-    /**
-     * นาฬิกาของระบบในโซนเวลาธุรกิจ.
-     *
-     * @param props ค่าตั้งระบบ
-     * @return Clock
-     */
     @Bean
     public Clock clock(CarProperties props) {
-        // Step 1: ใช้โซนเวลาที่ตั้งค่า (ค่าเริ่มต้น Asia/Bangkok) เพื่อให้ "วันนี้" ตรงกับผู้ใช้
         return Clock.system(ZoneId.of(props.timezone()));
-    }
-
-    /**
-     * ไฟล์ snapshot พร้อมนโยบาย backup.
-     *
-     * @param props ค่าตั้งระบบ
-     * @param clock นาฬิกา
-     * @return SnapshotFile
-     */
-    @Bean
-    public SnapshotFile snapshotFile(CarProperties props, Clock clock) {
-        // Step 1: แปลง path เป็นแบบ absolute และกำหนดจำนวน backup
-        return new SnapshotFile(Path.of(props.data().file()).toAbsolutePath(), props.data().backupCount(),
-                JsonMappers.snapshotMapper(), clock);
     }
 
     /**
@@ -61,9 +41,11 @@ public class CoreConfig {
      * @return repository
      */
     @Bean
-    public InMemoryCarRepository inMemoryCarRepository(SnapshotFile file, Clock clock) {
+    public InMemoryCarRepository inMemoryCarRepository(SnapshotStorage file, Clock clock,
+                                                      RelationalFlowRepository relationalFlows) {
         // Step 1: โหลดไฟล์เดิม (พร้อม migrate) หรือใช้ seed ถ้ายังไม่มีไฟล์
-        return new InMemoryCarRepository(file, JsonMappers.snapshotMapper(), new SeedData(clock), clock);
+        return new InMemoryCarRepository(file, JsonMappers.snapshotMapper(), new SeedData(clock), clock,
+                relationalFlows);
     }
 
     /**

@@ -36,6 +36,11 @@ export function listFlows(signal?: AbortSignal): Promise<FlowListItem[]> {
   return request<FlowListItem[]>(BASE, signal ? { signal } : {});
 }
 
+/** ลบ CAR Flow หลังผู้ใช้ยืนยัน โดยส่ง version ป้องกันการลบข้อมูลที่ถูกแก้ไขระหว่างรอ. */
+export function deleteFlow(id: string, version: number): Promise<void> {
+  return request<void>(path(id), { method: 'DELETE', query: { version } });
+}
+
 /**
  * รายละเอียด CAR Flow.
  * @param id รหัส

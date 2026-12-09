@@ -9,6 +9,7 @@ import car.infrastructure.llm.LlmSettings;
 import car.infrastructure.llm.JdkHttpLlmTransport;
 import car.infrastructure.llm.LlmTransport;
 import car.infrastructure.store.InMemoryCarRepository;
+import car.infrastructure.store.RelationalFlowRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -71,7 +72,8 @@ public class FlowConfig {
     }
 
     @Bean
-    public CarFlowService carFlowService(InMemoryCarRepository repo, CurrentUserService currentUser,
+    public CarFlowService carFlowService(InMemoryCarRepository repo, RelationalFlowRepository flows,
+                                         CurrentUserService currentUser,
                                          RuleBasedRootCauseGenerator rule, ObjectProvider<LlmTransport> transport,
                                          CarProperties props, Clock clock) {
         // Step 1: เปิด LLM เฉพาะเมื่อ config เปิดและมี transport
@@ -85,6 +87,6 @@ public class FlowConfig {
             LOG.warning("car.root-cause.llm.enabled=true but no LlmTransport is configured; using rule-based generator");
         }
         // Step 2: ประกอบ service
-        return new CarFlowService(repo, repo, repo, repo, repo, currentUser, rule, llmGenerator, clock);
+        return new CarFlowService(flows, repo, repo, repo, repo, currentUser, rule, llmGenerator, clock);
     }
 }

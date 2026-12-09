@@ -51,10 +51,11 @@ public class InMemoryCarRepository implements CarRepository, SettingsRepository,
     private final List<ProblemRecord> problemRecords = new ArrayList<>();
     private Settings settings;
 
-    private final SnapshotFile file;
+    private final SnapshotStorage file;
     private final JsonMapper mapper;
     private final Supplier<Snapshot> seed;
     private final Clock clock;
+    private final RelationalFlowRepository relationalFlows;
 
     /**
      * สร้าง store: โหลดไฟล์ (migrate ถ้าเป็นเวอร์ชันเก่า) หรือใช้ seed data ถ้ายังไม่มีไฟล์.
@@ -64,11 +65,17 @@ public class InMemoryCarRepository implements CarRepository, SettingsRepository,
      * @param seed   ตัวสร้าง seed data
      * @param clock  นาฬิกา
      */
-    public InMemoryCarRepository(SnapshotFile file, JsonMapper mapper, Supplier<Snapshot> seed, Clock clock) {
+    public InMemoryCarRepository(SnapshotStorage file, JsonMapper mapper, Supplier<Snapshot> seed, Clock clock) {
+        this(file, mapper, seed, clock, null);
+    }
+
+    public InMemoryCarRepository(SnapshotStorage file, JsonMapper mapper, Supplier<Snapshot> seed, Clock clock,
+                                 RelationalFlowRepository relationalFlows) {
         this.file = file;
         this.mapper = mapper;
         this.seed = seed;
         this.clock = clock;
+        this.relationalFlows = relationalFlows;
         // Step 1: โหลดจากไฟล์ถ้ามี ไม่เช่นนั้นใช้ seed
         Optional<SnapshotFile.Loaded> loaded = file == null ? Optional.empty() : file.read();
         load(loaded.map(SnapshotFile.Loaded::snapshot).orElseGet(seed));
@@ -380,6 +387,29 @@ public class InMemoryCarRepository implements CarRepository, SettingsRepository,
         }
     }
 
+    @Override
+    public void deleteFlow(String id, long expectedVersion) {
+        lock.writeLock().lock();
+        try {
+            CarFlow current = flows.get(id);
+            if (current == null) {
+                throw new NotFoundException("ไม่พบ CAR Flow รหัส " + id);
+            }
+            if (current.version() != expectedVersion) {
+                throw new VersionConflictException(expectedVersion, current.version());
+            }
+            flows.remove(id);
+            try {
+                persist();
+            } catch (RuntimeException e) {
+                flows.put(id, current);
+                throw e;
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------
     // ProblemRecordRepository
     // ------------------------------------------------------------------------------------------------
@@ -410,8 +440,12 @@ public class InMemoryCarRepository implements CarRepository, SettingsRepository,
             // Step 1: สำรองไฟล์ปัจจุบันก่อนเสมอ
             String backup = file == null ? null : file.backup("before-reset");
             // Step 2: แทนที่ด้วย seed แล้วบันทึก
-            load(seed.get());
+            Snapshot seedSnapshot = seed.get();
+            load(seedSnapshot);
             persist();
+            if (relationalFlows != null) {
+                relationalFlows.replaceAllFlows(seedSnapshot.flows());
+            }
             LOG.info(() -> "Reset to seed data (backup: " + backup + ")");
             return backup;
         } finally {

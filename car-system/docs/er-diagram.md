@@ -1,6 +1,8 @@
 # ER Diagram (snapshot schema v4)
 
-ระบบไม่มีฐานข้อมูลเชิงสัมพันธ์ ข้อมูลทั้งหมดอยู่ในหน่วยความจำและบันทึกเป็นไฟล์ JSON ไฟล์เดียว (`Snapshot`) แผนภาพนี้แสดงเอนทิตีและความสัมพันธ์ตามโครงสร้างของไฟล์นั้น ลูกศร "อ้างถึง" คือการเก็บรหัส (`id`/`code`) ไม่ใช่ foreign key ของฐานข้อมูล ความถูกต้องของการอ้างถึงตรวจใน domain (`FlowValidator`, `CarRules`)
+> สถานะปัจจุบัน: `car_snapshot` คงอยู่เป็นข้อมูลต้นทาง/สำรอง ข้อมูล CAR Flow อ่านและเขียนผ่านตาราง SQL Server ตาม entities ด้านล่าง รวมตารางเชื่อมสำหรับหลายต่อหลายและตาราง config ของเทคนิคที่เลือกเท่านั้น `V3` ย้ายข้อมูลรายละเอียด JSON รุ่นก่อนเข้าตารางเหล่านี้ใน transaction แล้วล้างแถวจากตาราง legacy `car_flow_content_legacy`
+
+แผนภาพนี้แสดง logical model ของ snapshot v4 และ CAR Flow ที่จัดเก็บเชิงสัมพันธ์แล้ว ลูกศร "อ้างถึง" ที่อยู่นอกชุด CAR Flow ยังคงเป็นรหัสอ้างอิงของข้อมูลเดิมใน snapshot; ความถูกต้องตรวจใน domain (`FlowValidator`, `CarRules`)
 
 ส่วนที่เพิ่มใน v4 (CAR Flow): `CAR_FLOW` และเอนทิตีลูก, `PROBLEM_RECORD`, และ `USER.projects`
 
@@ -166,11 +168,14 @@ erDiagram
 
 ## Migration (schemaVersion)
 
-ไม่มี Flyway เพราะไม่มีฐานข้อมูล การ migrate ทำตอนอ่านไฟล์ใน `SnapshotMigrator` ทีละขั้นและสำรองไฟล์เดิม (`backups/…-migrate-vN.json`) ก่อนเขียนทับ
+การ migrate ไฟล์ JSON เดิมยังทำใน `SnapshotMigrator` ทีละขั้นและสำรองไฟล์ก่อนเขียนทับ การสร้าง relational schema ใช้ Flyway; หลังสร้าง schema แล้ว `SnapshotFlowImporter` นำ CAR Flow จาก `car_snapshot` เข้า relational store ใน transaction และบันทึก marker เพื่อให้การนำเข้าทำซ้ำได้อย่างปลอดภัย โดยไม่ลบหรือแก้ `car_snapshot`
 
 | จาก → ถึง | สิ่งที่เปลี่ยน |
 |---|---|
 | v1 → v2, v2 → v3 | (เวอร์ชันก่อนหน้า) |
 | **v3 → v4** | เพิ่ม `flows: []`; สร้าง `problemRecords` จาก `problemCandidates` ของ CAR ที่มี `projectCode`; เพิ่ม `users[].projects: []` (กำหนดสมาชิกภายหลังที่หน้าตั้งค่า) |
+| **Flyway V2** | เพิ่มตารางหัว CAR Flow, scope projects และ config |
+| **Flyway V3** | สร้างตารางลูก/ความสัมพันธ์ตาม ER; เปลี่ยนชื่อตาราง JSON เดิมเป็น `car_flow_content_legacy`; ตอนเริ่มระบบย้ายแถว legacy แบบ atomic แล้วล้างแถวเมื่อสำเร็จ; นำเข้าจาก `car_snapshot` แบบ idempotent ด้วย marker `snapshot-v4`; ไม่ลบ snapshot |
+| **Flyway V4** | เพิ่ม foreign key ของ `CONFIRMED_CAUSE.rootCauseItemId` ไปยังรายการ Root Cause (เลือก analysis role ที่ตรงกับรายการเดิม) |
 
 ทดสอบใน `SnapshotStoreTest.migratesV3ToV4`, `migratesV1` (v1 → v4) และ `repositoryMigratesFileOnLoad`

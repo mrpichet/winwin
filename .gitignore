@@ -9,6 +9,7 @@ car-system/frontend/car-ui/e2e/.data/
 data/
 car-system/backend/data/
 car-system/backend/data/
+car-system/.env
 *.log
 *.tsbuildinfo
 .idea/

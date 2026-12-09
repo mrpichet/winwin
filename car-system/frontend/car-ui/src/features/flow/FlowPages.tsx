@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { getFlow, listFlows } from '../../api/flowApi';
-import { FLOW_STEPS, TECHNIQUE_LABEL, type FlowDetail } from '../../api/flowTypes';
+import { deleteFlow, getFlow, listFlows } from '../../api/flowApi';
+import { errorMessage } from '../../api/errors';
+import { FLOW_STEPS, TECHNIQUE_LABEL, type FlowDetail, type FlowListItem } from '../../api/flowTypes';
 import { useSession } from '../../app/session';
 import { useToast } from '../../app/toast';
 import { FlowStepper } from '../../components/FlowStepper';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState, ErrorState, Skeleton } from '../../components/States';
 import { formatDateTime } from '../../lib/date';
 import { useAsync, useErrorText } from '../../lib/hooks';
@@ -29,6 +31,24 @@ export function FlowListPage() {
   const { actor, yearFormat } = useSession();
   const state = useAsync((s) => listFlows(s), [actor?.id]);
   const error = useErrorText(state.error);
+  const toast = useToast();
+  const [deleting, setDeleting] = useState<FlowListItem | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const confirmDelete = async () => {
+    if (!deleting || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await deleteFlow(deleting.id, deleting.version);
+      toast.show(`ลบ CAR Flow ${deleting.code} แล้ว`);
+      setDeleting(null);
+      state.reload();
+    } catch (e) {
+      toast.show(errorMessage(e), 'error');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
   // Step 2: render
   return (
     <div className="page">
@@ -53,6 +73,7 @@ export function FlowListPage() {
                 <th scope="col">ขอบเขต</th>
                 <th scope="col">ความคืบหน้า</th>
                 <th scope="col">แก้ไขล่าสุด</th>
+                <th scope="col" className="flow-action-cell"><span className="visually-hidden">การทำงาน</span></th>
               </tr>
             </thead>
             <tbody>
@@ -68,12 +89,40 @@ export function FlowListPage() {
                     <progress max={9} value={f.completedStep} aria-label={`ผ่านแล้ว ${String(f.completedStep)} จาก 9 ขั้น`} /> {f.completedStep}/9
                   </td>
                   <td>{formatDateTime(f.updatedAt, yearFormat)}</td>
+                  <td className="flow-action-cell">
+                    {f.canEdit && (
+                      <button
+                        type="button"
+                        className="btn flow-delete-button"
+                        aria-label={`ลบ CAR Flow ${f.code}`}
+                        title={`ลบ ${f.code}`}
+                        onClick={() => { setDeleting(f); }}
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M3 6h18" />
+                          <path d="M8 6V4h8v2m3 0-1 14H6L5 6" />
+                          <path d="M10 11v5m4-5v5" />
+                        </svg>
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`ยืนยันลบ CAR Flow ${deleting?.code ?? ''}`}
+        tone="danger"
+        confirmText="ลบ CAR Flow"
+        busy={deleteBusy}
+        onCancel={() => { setDeleting(null); }}
+        onConfirm={() => { void confirmDelete(); }}
+      >
+        <p>ข้อมูลและขั้นตอนทั้งหมดของ CAR Flow นี้จะถูกลบ และไม่สามารถกู้คืนจากหน้าจอได้</p>
+      </ConfirmDialog>
     </div>
   );
 }

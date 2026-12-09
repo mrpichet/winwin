@@ -705,6 +705,32 @@ legend {
   white-space: nowrap;
 }
 
+.flow-action-cell {
+  width: 1%;
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+.flow-delete-button {
+  min-width: 2.5rem;
+  padding: var(--space-1);
+  color: var(--danger);
+  border-color: transparent;
+  background: transparent;
+}
+
+.flow-delete-button:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.flow-delete-button svg {
+  display: block;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
 .flow-step .drag-table thead th {
   position: sticky;
   top: 0;

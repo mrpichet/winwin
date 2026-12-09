@@ -3,7 +3,6 @@ import type {
   ActionStatus,
   AnalysisData,
   AnalysisKind,
-  AnalysisMethod,
   ApprovalItem,
   ApprovalType,
   AuditEntry,
@@ -16,15 +15,11 @@ import type {
   Decision,
   DuplicateCandidate,
   EvidenceInput,
-  FmeaItem,
-  FmeaResult,
   KpiCriteria,
   LessonItem,
   MyActionItem,
   OrganizationalFocus,
   Page,
-  ParetoInput,
-  ParetoResult,
   Priority,
   PriorityScore,
   ProblemCollection,
@@ -38,7 +33,6 @@ import type {
   WorkflowEvidence,
   ActionAlert,
   OnHoldItem,
-  AnalysisMethod as Method,
 } from './types';
 
 /* ===================== Session ===================== */
@@ -624,37 +618,6 @@ export function getOnHold(): Promise<OnHoldItem[]> {
 export function exportReport(type: string): Promise<void> {
   // Step 1: ดาวน์โหลด
   return download('/reports/export', { type }, `car-report-${type}.csv`);
-}
-
-/* ===================== วิธีวิเคราะห์/เครื่องคำนวณ ===================== */
-
-/**
- * แคตตาล็อกวิธีวิเคราะห์.
- * @returns รายการ
- */
-export function getMethods(): Promise<AnalysisMethod[]> {
-  // Step 1: GET /analysis-methods
-  return request<Method[]>('/analysis-methods');
-}
-
-/**
- * คำนวณ Pareto (ไม่บันทึก).
- * @param items รายการ
- * @returns ผล
- */
-export function calcPareto(items: ParetoInput[]): Promise<ParetoResult> {
-  // Step 1: POST /pareto
-  return request<ParetoResult>('/pareto', { method: 'POST', body: { items } });
-}
-
-/**
- * คำนวณ FMEA (ไม่บันทึก).
- * @param items รายการ
- * @returns ผล
- */
-export function calcFmea(items: FmeaItem[]): Promise<FmeaResult> {
-  // Step 1: POST /fmea
-  return request<FmeaResult>('/fmea', { method: 'POST', body: { items } });
 }
 
 /* ===================== การตั้งค่า ===================== */

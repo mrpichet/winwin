@@ -14,7 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProblemGrouperTest {
 
     private static FlowProblem p(String id, String name, String category, int freq) {
-        return new FlowProblem(id, name, category, "PRJ-A", name, freq, 1);
+        // Avoid the legacy-shape cleanup triggered when name equals description and category is set.
+        return new FlowProblem(id, name, category, "PRJ-A", "PRJ-A", null, freq, 1);
     }
 
     @Test
