@@ -1,0 +1,2 @@
+ALTER TABLE flow_problem
+    ALTER COLUMN weight DECIMAL(38, 18) NOT NULL;

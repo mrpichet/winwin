@@ -5,6 +5,7 @@ import { DraggableColumnTable, type ColumnDef } from '../../../components/Dragga
 import { useAsync } from '../../../lib/hooks';
 import { DEFAULT_COLUMNS, MAX_NAME, MAX_TEXT, validateProblems, type FieldErrors } from '../flowValidation';
 import { listProjects, nextId, StepErrors, StepNav, toNumber, useStepSave, type StepProps } from '../stepKit';
+import { ProblemExcelImport } from './ProblemExcelImport';
 
 /** แถวในฟอร์ม (ตัวเลขเก็บเป็นข้อความเพื่อให้ลบค่าได้ระหว่างพิมพ์). */
 interface Row {
@@ -56,7 +57,7 @@ function toProblem(r: Row): FlowProblem {
     projectId: r.projectId,
     description: r.description.trim() || null,
     frequency: toNumber(r.frequency),
-    weight: toNumber(r.weight),
+    weight: r.weight.trim(),
   };
 }
 
@@ -183,32 +184,46 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
         </div>
       )}
       <fieldset disabled={!flow.canEdit} className="stack">
-        <DraggableColumnTable
-          caption="ตารางปัญหา"
-          testId="problem-table"
-          rows={rows}
-          columns={columns}
-          order={order}
-          onOrderChange={setOrder}
-          rowKey={(_, i) => String(i)}
-          emptyText="ไม่มีปัญหาในขอบเขตนี้ — กด “เพิ่มปัญหา”"
-          rowActions={(r, i) => (
-            <button
-              type="button"
-              className="btn btn-link"
-              aria-label={`ลบปัญหา ${r.name || r.id}`}
-              onClick={() => {
-                setRows((rs) => rs.filter((_, j) => j !== i));
+        <div className="problem-table-container">
+          <div className="problem-table-toolbar">
+            <strong>ตารางปัญหา</strong>
+            <ProblemExcelImport
+              flowId={flow.id}
+              version={flow.version}
+              onImported={(saved) => {
+                setRows(uniqueRows(saved.problems));
+                setOrder(saved.columnOrder);
+                onSaved(saved, false);
               }}
-            >
-              ลบ
+            />
+          </div>
+          <DraggableColumnTable
+            caption="ตารางปัญหา"
+            testId="problem-table"
+            rows={rows}
+            columns={columns}
+            order={order}
+            onOrderChange={setOrder}
+            rowKey={(_, i) => String(i)}
+            emptyText="ไม่มีปัญหาในขอบเขตนี้ — กด “เพิ่มปัญหา”"
+            rowActions={(r, i) => (
+              <button
+                type="button"
+                className="btn btn-link"
+                aria-label={`ลบปัญหา ${r.name || r.id}`}
+                onClick={() => {
+                  setRows((rs) => rs.filter((_, j) => j !== i));
+                }}
+              >
+                ลบ
+              </button>
+            )}
+          />
+          <div className="button-row">
+            <button type="button" className="btn" onClick={addRow} data-testid="add-problem">
+              + เพิ่มปัญหา
             </button>
-          )}
-        />
-        <div className="button-row">
-          <button type="button" className="btn" onClick={addRow} data-testid="add-problem">
-            + เพิ่มปัญหา
-          </button>
+          </div>
         </div>
       </fieldset>
       <StepNav step={2} busy={busy} canEdit={flow.canEdit} onBack={onBack} onPrimary={() => void submit()} />

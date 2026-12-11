@@ -6,7 +6,8 @@ const HtmlWebpackPlugin = require("html-webpack-plugin");
 const webpack = require("webpack");
 
 const urlDev = "https://localhost:3000/";
-const urlProd = "https://www.contoso.com/"; // CHANGE THIS TO YOUR PRODUCTION DEPLOYMENT LOCATION
+const urlProd = process.env.CAR_ADDIN_URL || "https://www.contoso.com/";
+const apiProxyTarget = process.env.CAR_API_PROXY_TARGET || "http://localhost:8080";
 
 async function getHttpsOptions() {
   const httpsOptions = await devCerts.getHttpsServerOptions();
@@ -96,9 +97,13 @@ module.exports = async (env, options) => {
     ],
     devServer: {
       hot: true,
-      headers: {
-        "Access-Control-Allow-Origin": "*",
-      },
+      proxy: [
+        {
+          context: ["/api/v1"],
+          target: apiProxyTarget,
+          secure: false,
+        },
+      ],
       server: {
         type: "https",
         options: env.WEBPACK_BUILD || options.https !== undefined ? options.https : await getHttpsOptions(),

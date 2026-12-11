@@ -670,6 +670,51 @@ legend {
 }
 
 /* ---------- ตาราง ---------- */
+.problem-table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.problem-import {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.problem-import-panel {
+  display: grid;
+  flex: 1 0 100%;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.problem-import-file,
+.problem-import-sheet {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.problem-import-errors {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  color: var(--danger);
+}
+
+.problem-import-preview {
+  max-height: 45vh;
+}
+
 .table-wrap {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;

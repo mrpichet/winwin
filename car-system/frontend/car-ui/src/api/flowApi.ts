@@ -15,6 +15,43 @@ import type {
 
 const BASE = '/flows';
 
+export interface ProblemImportRow {
+  rowNumber: number;
+  problemName: string;
+  category: string;
+  description: string;
+  frequency: string;
+  weight: string;
+  projectId: string;
+}
+
+export interface ProblemImportIssue {
+  field: string;
+  message: string;
+}
+
+export interface ProblemImportRowResult {
+  rowNumber: number;
+  status: 'VALID' | 'INVALID' | 'SKIPPED' | 'IMPORTED';
+  issues: ProblemImportIssue[];
+}
+
+export interface ProblemImportReport {
+  totalRows: number;
+  validRows: number;
+  failedRows: number;
+  skippedRows: number;
+  importedRows: number;
+  readyToImport: boolean;
+  globalErrors: string[];
+  rows: ProblemImportRowResult[];
+}
+
+export interface ProblemImportOutcome {
+  report: ProblemImportReport;
+  flow: FlowDetail | null;
+}
+
 /**
  * path ของ flow (encode id เพื่อกัน path injection).
  * @param id รหัส flow
@@ -85,6 +122,28 @@ export function saveScope(id: string, version: number, input: ScopeInput): Promi
 export function saveProblems(id: string, version: number, problems: FlowProblem[], columnOrder: string[]): Promise<FlowDetail> {
   // Step 1: PUT /flows/{id}/problems
   return request<FlowDetail>(path(id, '/problems'), { method: 'PUT', body: { version, problems, columnOrder } });
+}
+
+export function previewProblemImport(
+  id: string,
+  version: number,
+  rows: ProblemImportRow[],
+): Promise<ProblemImportReport> {
+  return request<ProblemImportReport>(path(id, '/problems/import/preview'), {
+    method: 'POST',
+    body: { version, rows },
+  });
+}
+
+export function confirmProblemImport(
+  id: string,
+  version: number,
+  rows: ProblemImportRow[],
+): Promise<ProblemImportOutcome> {
+  return request<ProblemImportOutcome>(path(id, '/problems/import'), {
+    method: 'POST',
+    body: { version, rows },
+  });
 }
 
 /**

@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
@@ -37,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 class FlowApiTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
@@ -166,6 +168,60 @@ class FlowApiTest {
                 + "\",\"conclusion\":\"ดีขึ้น\",\"measures\":[{\"id\":\"m1\",\"metric\":\"Requirement defect\",\"before\":9,\"after\":3,\"lowerIsBetter\":true}]}", 200);
         assertEquals(9, f.path("completedStep").asInt());
         assertTrue(f.path("effectiveness").path("effective").asBoolean());
+    }
+
+    @Test
+    @DisplayName("Excel import preview does not save; confirmation saves generated IDs and invalid rows return 422")
+    void problemImportPreviewAndConfirmation() throws Exception {
+        JsonNode current = mapper.readTree(mvc.perform(get("/api/v1/flows/flow-seed-0001").session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        String flowId = current.path("id").asString();
+        long version = current.path("version").asLong();
+        String projectId = current.path("problems").get(0).path("projectCode").asString();
+        ObjectNode body = importBody(version, "Excel import API problem", projectId);
+
+        JsonNode preview = call(post("/api/v1/flows/" + flowId + "/problems/import/preview"), body.toString(), 200);
+        assertTrue(preview.path("readyToImport").asBoolean());
+        assertEquals(0, preview.path("importedRows").asInt());
+        JsonNode afterPreview = mapper.readTree(mvc.perform(get("/api/v1/flows/" + flowId).session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(version, afterPreview.path("version").asLong());
+        assertEquals(current.path("problems").size(), afterPreview.path("problems").size());
+
+        JsonNode confirmed = call(post("/api/v1/flows/" + flowId + "/problems/import"), body.toString(), 200);
+        assertEquals(1, confirmed.path("report").path("importedRows").asInt());
+        JsonNode imported = null;
+        for (JsonNode problem : confirmed.path("flow").path("problems")) {
+            if (problem.path("name").asString().equals("Excel import API problem")) imported = problem;
+        }
+        assertTrue(imported != null);
+        assertTrue(imported.path("id").asString().startsWith("P-IMPORT-"));
+        assertEquals("1.234567890123456789", imported.path("weight").asString());
+
+        long confirmedVersion = confirmed.path("flow").path("version").asLong();
+        ObjectNode invalidBody = importBody(confirmedVersion, "", projectId);
+        JsonNode invalid = call(post("/api/v1/flows/" + flowId + "/problems/import"), invalidBody.toString(), 422);
+        assertEquals(1, invalid.path("report").path("failedRows").asInt());
+        assertEquals("INVALID", invalid.path("report").path("rows").get(0).path("status").asString());
+        JsonNode afterInvalid = mapper.readTree(mvc.perform(get("/api/v1/flows/" + flowId).session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(confirmedVersion, afterInvalid.path("version").asLong());
+        assertEquals(confirmed.path("flow").path("problems").size(), afterInvalid.path("problems").size());
+    }
+
+    private ObjectNode importBody(long version, String problemName, String projectId) {
+        ObjectNode body = mapper.createObjectNode();
+        body.put("version", version);
+        ObjectNode row = mapper.createObjectNode();
+        row.put("rowNumber", 2);
+        row.put("problemName", problemName);
+        row.put("category", "Free-text category");
+        row.put("description", "Imported through API");
+        row.put("frequency", "2");
+        row.put("weight", "1.234567890123456789");
+        row.put("projectId", projectId);
+        body.putArray("rows").add(row);
+        return body;
     }
 
     @Test

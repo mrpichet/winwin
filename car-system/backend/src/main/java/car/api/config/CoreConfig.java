@@ -7,16 +7,14 @@ import car.application.service.AnalysisMethodService;
 import car.application.service.CarWorkflowService;
 import car.application.service.SettingsService;
 import car.domain.calc.StatisticsService;
-import car.infrastructure.seed.SeedData;
 import car.infrastructure.stats.CommonsMathStatisticsService;
-import car.infrastructure.store.InMemoryCarRepository;
 import car.infrastructure.store.JsonMappers;
-import car.infrastructure.store.RelationalFlowRepository;
-import car.infrastructure.store.SnapshotStorage;
+import car.infrastructure.store.JpaBusinessRepository;
+import car.infrastructure.store.SnapshotFile;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.ZoneId;
 
@@ -33,19 +31,10 @@ public class CoreConfig {
         return Clock.system(ZoneId.of(props.timezone()));
     }
 
-    /**
-     * ที่เก็บข้อมูลในหน่วยความจำ (ใช้เป็นทั้ง CarRepository, SettingsRepository, AuditLogRepository, DataAdminPort).
-     *
-     * @param file  ไฟล์ snapshot
-     * @param clock นาฬิกา
-     * @return repository
-     */
     @Bean
-    public InMemoryCarRepository inMemoryCarRepository(SnapshotStorage file, Clock clock,
-                                                      RelationalFlowRepository relationalFlows) {
-        // Step 1: โหลดไฟล์เดิม (พร้อม migrate) หรือใช้ seed ถ้ายังไม่มีไฟล์
-        return new InMemoryCarRepository(file, JsonMappers.snapshotMapper(), new SeedData(clock), clock,
-                relationalFlows);
+    public SnapshotFile snapshotFile(CarProperties props, Clock clock) {
+        return new SnapshotFile(Path.of(props.data().file()), props.data().backupCount(),
+                JsonMappers.snapshotMapper(), clock);
     }
 
     /**
@@ -68,9 +57,9 @@ public class CoreConfig {
      * @return SettingsService
      */
     @Bean
-    public SettingsService settingsService(InMemoryCarRepository repo, CurrentUserService currentUser, Clock clock) {
-        // Step 1: ส่ง repository ตัวเดียวกันในบทบาท port ต่าง ๆ
-        return new SettingsService(repo, repo, currentUser, repo, clock);
+    public SettingsService settingsService(JpaBusinessRepository repo, CurrentUserService currentUser,
+                                           car.application.port.DataAdminPort dataAdmin, Clock clock) {
+        return new SettingsService(repo, repo, currentUser, dataAdmin, clock);
     }
 
     /**
@@ -95,9 +84,8 @@ public class CoreConfig {
      * @return CarWorkflowService
      */
     @Bean
-    public CarWorkflowService carWorkflowService(InMemoryCarRepository repo, CurrentUserService currentUser,
+    public CarWorkflowService carWorkflowService(JpaBusinessRepository repo, CurrentUserService currentUser,
                                                  Clock clock) {
-        // Step 1: ประกอบ service
         return new CarWorkflowService(repo, repo, repo, currentUser, clock);
     }
 
@@ -111,9 +99,8 @@ public class CoreConfig {
      * @return CarQueryService
      */
     @Bean
-    public CarQueryService carQueryService(InMemoryCarRepository repo, CurrentUserService currentUser,
+    public CarQueryService carQueryService(JpaBusinessRepository repo, CurrentUserService currentUser,
                                            AnalysisMethodService analysis, Clock clock) {
-        // Step 1: ประกอบ service
         return new CarQueryService(repo, repo, repo, currentUser, analysis, clock);
     }
 

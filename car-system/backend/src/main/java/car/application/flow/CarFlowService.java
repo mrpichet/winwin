@@ -639,7 +639,7 @@ public class CarFlowService {
     private static double defaultWeight(CarFlow flow, ProblemGroup g) {
         // Step 1: ค่าเฉลี่ยน้ำหนักของปัญหาในหมวด ปัดเป็นจำนวนเต็ม 1–10
         double avg = flow.problems().stream().filter(p -> g.problemIds().contains(p.id()))
-                .mapToDouble(FlowProblem::weight).average().orElse(FlowAnalyzer.DEFAULT_WEIGHT);
+                .mapToDouble(p -> p.weight().doubleValue()).average().orElse(FlowAnalyzer.DEFAULT_WEIGHT);
         return Math.max(1, Math.min(10, Math.round(avg)));
     }
 

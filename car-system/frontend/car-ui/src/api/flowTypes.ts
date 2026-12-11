@@ -38,7 +38,7 @@ export interface FlowProblem {
   projectId?: string;
   description: string | null;
   frequency: number;
-  weight: number;
+  weight: number | string;
 }
 
 /** กลุ่มปัญหา (ProblemGroup) */

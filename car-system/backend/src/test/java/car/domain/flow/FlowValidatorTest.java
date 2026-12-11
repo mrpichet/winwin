@@ -5,6 +5,7 @@ import car.domain.model.CarLevel;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +57,10 @@ class FlowValidatorTest {
                 List.of("id", "name"), scope, PROJECTS), "columnOrder"));
         assertTrue(FlowValidator.problems(List.of(new FlowProblem("1", "n", "c", "PRJ-A", null, 1, 1)),
                 List.of("weight", "id", "name", "category", "projectCode", "description", "frequency"), scope, PROJECTS).isEmpty());
+        assertTrue(FlowValidator.problems(List.of(new FlowProblem("1", "n", "c", "PRJ-A", "PRJ-A", null, 1,
+                new BigDecimal("1.123456789012345678"))), null, scope, PROJECTS).isEmpty());
+        assertTrue(has(FlowValidator.problems(List.of(new FlowProblem("1", "n", "c", "PRJ-A", "PRJ-A", null, 1,
+                new BigDecimal("1.1234567890123456789"))), null, scope, PROJECTS), "problems[0].weight"));
     }
 
     @Test

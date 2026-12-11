@@ -366,8 +366,17 @@ public final class FlowDtos {
      * @param canEdit          แก้ไขได้หรือไม่
      * @param llmAvailable     ระบบเปิด LLM หรือไม่
      */
+    public record FlowProblemDto(String id, String name, String category, String projectCode, String projectId,
+                                 String description, int frequency, String weight) {
+        public static FlowProblemDto of(FlowProblem problem) {
+            return new FlowProblemDto(problem.id(), problem.name(), problem.category(), problem.projectCode(),
+                    problem.projectId(), problem.description(), problem.frequency(),
+                    problem.weight() == null ? null : problem.weight().toPlainString());
+        }
+    }
+
     public record FlowDetailResponse(String id, String code, String title, CarLevel level, FlowScope scope,
-                                     Technique technique, double alpha, List<FlowProblem> problems, List<String> columnOrder,
+                                     Technique technique, double alpha, List<FlowProblemDto> problems, List<String> columnOrder,
                                      List<ProblemGroup> groups, Map<String, Double> weights, FlowSelection selection,
                                      RootCauseStateDto rootCause, List<ConfirmedCause> causes, List<FlowAction> actions,
                                      boolean actionsConfirmed, EffectivenessDto effectiveness, int completedStep, long version,
@@ -393,7 +402,8 @@ public final class FlowDtos {
                     .map(m -> new MeasureDto(m.id(), m.metric(), m.before(), m.after(), m.lowerIsBetter(), m.improved(),
                             m.changePercent())).toList(), e.checkedOn(), e.conclusion(), e.effective());
             return new FlowDetailResponse(f.id(), f.code(), f.title(), f.level(), f.scope(), f.technique(), f.alpha(),
-                    f.problems(), f.columnOrder(), f.groups(), f.weights(), f.selection(), rcDto, f.causes(), f.actions(),
+                    f.problems().stream().map(FlowProblemDto::of).toList(), f.columnOrder(), f.groups(), f.weights(),
+                    f.selection(), rcDto, f.causes(), f.actions(),
                     f.actionsConfirmed(), eDto, f.completedStep(), f.version(), f.createdBy(), f.createdAt(), f.updatedAt(),
                     d.analysis(), d.proposal(), d.canEdit(), d.llmAvailable());
         }

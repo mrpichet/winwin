@@ -1,6 +1,6 @@
 package car.infrastructure.store;
 
-/** Durable storage boundary for the current application snapshot. */
+/** Legacy snapshot boundary used for one-time import and recovery. */
 public interface SnapshotStorage {
     java.util.Optional<SnapshotFile.Loaded> read();
     void write(Snapshot snapshot);

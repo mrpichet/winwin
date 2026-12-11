@@ -25,7 +25,7 @@ car-system/
 │   └── src/main/java/car/
 │       ├── domain/          โมเดล กติกา เครื่องคำนวณ, flow/ (CarFlow, ChiSquareTest, FlowValidator, rootcause/) — Java ล้วน
 │       ├── application/     use case (CarWorkflowService, CarFlowService, ...) และ port (interface)
-│       ├── infrastructure/  persistence ผ่าน Spring Data JPA/Microsoft SQL Server (NVARCHAR JSON snapshot), seed, สถิติ, llm/
+│       ├── infrastructure/  persistence ผ่าน Spring Data JPA/Hibernate, legacy snapshot import ผ่าน JDBC, seed, สถิติ, llm/
 │       └── api/             REST API, DTO + Jakarta Validation, security, ให้บริการหน้าเว็บ (SPA)
 ├── frontend/car-ui/         Vite + React + TypeScript (CSS, ตารางลากคอลัมน์ และกราฟ SVG เขียนเอง)
 │   └── src/styles/tokens.css  design tokens ที่เดียว (สี/ฟอนต์/ระยะ/มุม/เงา, ผ่าน WCAG AA)
@@ -67,13 +67,13 @@ Compose build frontend และ backend เป็น image เดียว ร�
 
 ### ย้าย snapshot จาก PostgreSQL เดิม
 
-การเปลี่ยน JDBC ไม่ได้ย้ายข้อมูล PostgreSQL ให้โดยอัตโนมัติ ก่อนปิดหรือลบ container เดิม ให้ export แบบอ่านอย่างเดียว:
+การเปลี่ยนฐานข้อมูลไม่ได้ย้ายข้อมูล PostgreSQL ให้โดยอัตโนมัติ ก่อนปิดหรือลบ container เดิม ให้ export แบบอ่านอย่างเดียว:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\export-postgres-snapshot.ps1
 ```
 
-สคริปต์สร้างไฟล์ชื่อใหม่ใน `backend/data` โดยไม่แก้ฐานเดิมหรือเขียนทับไฟล์ จากนั้นตั้งค่า `CAR_DATA_FILE=/app/data/postgres-snapshot-<timestamp>.json` ใน `.env` ก่อนเริ่ม app ครั้งแรก เพื่อให้ระบบ import snapshot เข้า SQL Server ที่ยังว่าง ตรวจข้อมูลใน SSMS ก่อนสลับมาใช้งานจริง
+สคริปต์สร้างไฟล์ชื่อใหม่ใน `backend/data` โดยไม่แก้ฐานเดิมหรือเขียนทับไฟล์ จากนั้นตั้งค่า `CAR_DATA_FILE=/app/data/postgres-snapshot-<timestamp>.json` ใน `.env` ก่อนเริ่ม app ครั้งแรก เพื่อให้ระบบ import snapshot เข้า JPA entities บน SQL Server ที่ยังว่าง ตรวจข้อมูลใน SSMS ก่อนสลับมาใช้งานจริง
 
 ### รัน backend จากเครื่อง (local)
 
@@ -150,6 +150,8 @@ cd car-system
 
 - ไฟล์ข้อมูลมี `schemaVersion` และ migrate อัตโนมัติตอนอ่าน (ไฟล์จาก schema ที่ใหม่กว่าโปรแกรมจะถูกปฏิเสธ ไม่เขียนทับ)
 - วันเวลาใน API เป็น ISO-8601 พร้อม offset หน้าเว็บแสดงตามเวลา Asia/Bangkok และเลือกปี พ.ศ./ค.ศ. ได้ที่หน้าตั้งค่า (ค่าเริ่มต้น พ.ศ.)
+- Import Excel ของ Step 2 รับ `.xlsx` ใน CAR Web หรือส่ง active worksheet จาก Excel Add-in; ทั้งคู่ใช้ API/service เดียวกันและบันทึกผ่าน SQL Server เดิม ดู [สัญญา API และข้อกำหนด deployment](docs/api.md)
+- Add-in production ต้องให้ `CAR_ADDIN_URL` ชี้ไปยัง HTTPS origin เดียวกับ CAR Web และตั้ง reverse proxy ให้ `/api/v1` ไปยัง backend; dev ใช้ `CAR_API_PROXY_TARGET` (ค่าเริ่มต้น `http://localhost:8080`). API ปัจจุบันยังไม่มี authentication จริง; actor selection ไม่ใช่การยืนยันตัวตน.
 
 ## การใช้งานหน้าจอ
 
@@ -283,9 +285,10 @@ osv-scanner scan source -r .
 - ใน `SecurityConfig` เปลี่ยน `permitAll()` เป็น `authenticated()` แล้วเลิกใช้หรือจำกัด dropdown "ทำงานในนามของ" ให้ผู้ดูแลระบบใช้ impersonate พร้อมบันทึก `onBehalfOf`
 
 **Persistence ปัจจุบัน**
-- ใช้ Spring Data JPA + Microsoft SQL Server เก็บ application snapshot ทั้งชุดเป็น NVARCHAR JSON และนำเข้าไฟล์ snapshot เดิมเมื่อเริ่มระบบครั้งแรก
-- `docs/er-diagram.md` เป็น logical model ของ snapshot เดิม; การแยกเป็น relational tables ตาม ER diagram ยังเป็นขั้นถัดไป
-- ปัจจุบันการควบคุม version และ write lock ยังอยู่ใน repository process เดียว
+- ใช้ Spring Data JPA โดย Hibernate เป็น provider กับ Microsoft SQL Server สำหรับ CAR, Settings, Audit Log, Problem Records และ CAR Flow
+- CAR/Settings ใช้ JSON payload ต่อ aggregate; Audit Log/Problem Records เป็นแถว entity; CAR Flow ใช้ตาราง normalized ที่มี foreign keys
+- Spring JDBC ใช้เฉพาะอ่าน snapshot/Flow legacy ใน one-time migration; `car_snapshot` ไม่ใช่แหล่งเขียน business data หลัง migration
+- Flyway จัดการ schema; Hibernate ตรวจ mapping ด้วย `ddl-auto=validate`; version compare-and-set ทำในฐานข้อมูล
 
 
 **MCP server สำหรับ AI**

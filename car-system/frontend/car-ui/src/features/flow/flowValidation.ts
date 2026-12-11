@@ -57,9 +57,11 @@ function required(e: FieldErrors, field: string, value: string | null | undefine
  * @param w ค่า
  * @returns true ถ้าถูกต้อง
  */
-export function validWeight(w: number): boolean {
-  // Step 1: ตัวเลขจำกัดช่วง
-  return Number.isFinite(w) && w >= 1 && w <= 10;
+export function validWeight(w: number | string): boolean {
+  const text = String(w).trim();
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return false;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 1 && value <= 10;
 }
 
 /**

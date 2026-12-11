@@ -8,8 +8,8 @@ import car.infrastructure.llm.LlmRootCauseGenerator;
 import car.infrastructure.llm.LlmSettings;
 import car.infrastructure.llm.JdkHttpLlmTransport;
 import car.infrastructure.llm.LlmTransport;
-import car.infrastructure.store.InMemoryCarRepository;
-import car.infrastructure.store.RelationalFlowRepository;
+import car.infrastructure.store.JpaBusinessRepository;
+import car.infrastructure.store.JpaFlowRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -72,7 +72,7 @@ public class FlowConfig {
     }
 
     @Bean
-    public CarFlowService carFlowService(InMemoryCarRepository repo, RelationalFlowRepository flows,
+    public CarFlowService carFlowService(JpaBusinessRepository repo, JpaFlowRepository flows,
                                          CurrentUserService currentUser,
                                          RuleBasedRootCauseGenerator rule, ObjectProvider<LlmTransport> transport,
                                          CarProperties props, Clock clock) {

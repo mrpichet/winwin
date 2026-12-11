@@ -4,26 +4,30 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.Nationalized;
 
 @Entity
-@Table(name = "car_snapshot")
-public class SnapshotRow {
+@Table(name = "car_settings")
+public class JpaSettingsEntity {
     @Id
-    private Long id;
+    @Column(name = "id")
+    private int id;
 
-    @Nationalized
+    @Column(name = "version", nullable = false)
+    private long version;
+
     @Column(name = "payload", nullable = false, columnDefinition = "nvarchar(max)")
     private String payload;
 
-    protected SnapshotRow() { }
+    protected JpaSettingsEntity() {
+    }
 
-    public SnapshotRow(Long id, String payload) {
+    public JpaSettingsEntity(int id, long version, String payload) {
         this.id = id;
+        this.version = version;
         this.payload = payload;
     }
 
-    public Long getId() { return id; }
+    public int getId() { return id; }
+    public long getVersion() { return version; }
     public String getPayload() { return payload; }
-    public void setPayload(String payload) { this.payload = payload; }
 }

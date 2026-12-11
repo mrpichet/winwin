@@ -1,8 +1,5 @@
 package car.infrastructure.store;
 
-import car.application.port.FlowRepository;
-import car.domain.error.NotFoundException;
-import car.domain.error.VersionConflictException;
 import car.domain.flow.CauseKind;
 import car.domain.flow.CarFlow;
 import car.domain.flow.ChiSquareTest;
@@ -40,8 +37,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * Legacy JDBC flow reader/importer used only before JPA migration completes.
+ */
 @Repository
-public class RelationalFlowRepository implements FlowRepository {
+public class RelationalFlowRepository {
     private static final String SNAPSHOT_IMPORT_KEY = "snapshot-v4";
     private static final String CONTENT_IMPORT_KEY = "v2-content-to-relational";
 
@@ -52,7 +52,6 @@ public class RelationalFlowRepository implements FlowRepository {
         this.jdbc = jdbc;
     }
 
-    @Override
     @Transactional(readOnly = true)
     public Optional<CarFlow> findFlow(String id) {
         List<FlowHead> heads = jdbc.query("SELECT * FROM car_flow WHERE id = ?", (rs, row) -> new FlowHead(
@@ -73,7 +72,7 @@ public class RelationalFlowRepository implements FlowRepository {
                 FROM flow_problem WHERE flow_id = ? ORDER BY position
                 """, (rs, row) -> new FlowProblem(rs.getString("id"), rs.getString("name"),
                 rs.getString("category"), rs.getString("project_code"), rs.getString("project_id"),
-                rs.getString("description"), rs.getInt("frequency"), rs.getDouble("weight")), id);
+                rs.getString("description"), rs.getInt("frequency"), rs.getBigDecimal("weight")), id);
         List<String> columns = jdbc.query(
                 "SELECT column_name FROM flow_problem_column WHERE flow_id = ? ORDER BY position",
                 (rs, row) -> rs.getString(1), id);
@@ -102,71 +101,11 @@ public class RelationalFlowRepository implements FlowRepository {
                 h.completedStep(), h.version(), h.createdBy(), h.createdAt(), h.updatedAt()));
     }
 
-    @Override
     @Transactional(readOnly = true)
     public List<CarFlow> findAllFlows() {
         List<String> ids = jdbc.query("SELECT id FROM car_flow ORDER BY created_at, id",
                 (rs, row) -> rs.getString(1));
         return ids.stream().map(id -> findFlow(id).orElseThrow()).toList();
-    }
-
-    @Transactional
-    public void replaceAllFlows(List<CarFlow> replacement) {
-        List<String> ids = jdbc.query("SELECT id FROM car_flow", (rs, row) -> rs.getString(1));
-        for (String id : ids) {
-            deleteDetails(id);
-            jdbc.update("DELETE FROM car_flow_project WHERE flow_id = ?", id);
-            jdbc.update("DELETE FROM car_flow WHERE id = ?", id);
-        }
-        replacement.forEach(flow -> {
-            insertHead(flow);
-            insertDetails(flow);
-        });
-    }
-
-    @Override
-    @Transactional
-    public CarFlow insertFlow(CarFlow flow) {
-        CarFlow stored = flow.toBuilder().version(1).build();
-        insertHead(stored);
-        insertDetails(stored);
-        return findFlow(stored.id()).orElseThrow();
-    }
-
-    @Override
-    @Transactional
-    public CarFlow updateFlow(CarFlow flow, long expectedVersion) {
-        int reserved = jdbc.update("UPDATE car_flow SET version = ? WHERE id = ? AND version = ?",
-                expectedVersion + 1, flow.id(), expectedVersion);
-        if (reserved == 0) {
-            Long current = jdbc.query("SELECT version FROM car_flow WHERE id = ?",
-                    rs -> rs.next() ? rs.getLong(1) : null, flow.id());
-            if (current == null) throw new NotFoundException("ไม่พบ CAR Flow รหัส " + flow.id());
-            throw new VersionConflictException(expectedVersion, current);
-        }
-        deleteDetails(flow.id());
-        jdbc.update("DELETE FROM car_flow_project WHERE flow_id = ?", flow.id());
-        jdbc.update("DELETE FROM car_flow WHERE id = ?", flow.id());
-        CarFlow stored = flow.toBuilder().version(expectedVersion + 1).build();
-        insertHead(stored);
-        insertDetails(stored);
-        return findFlow(stored.id()).orElseThrow();
-    }
-
-    @Override
-    @Transactional
-    public void deleteFlow(String id, long expectedVersion) {
-        int reserved = jdbc.update("UPDATE car_flow SET version = ? WHERE id = ? AND version = ?",
-                expectedVersion + 1, id, expectedVersion);
-        if (reserved == 0) {
-            Long current = jdbc.query("SELECT version FROM car_flow WHERE id = ?",
-                    rs -> rs.next() ? rs.getLong(1) : null, id);
-            if (current == null) throw new NotFoundException("ไม่พบ CAR Flow รหัส " + id);
-            throw new VersionConflictException(expectedVersion, current);
-        }
-        deleteDetails(id);
-        jdbc.update("DELETE FROM car_flow_project WHERE flow_id = ?", id);
-        jdbc.update("DELETE FROM car_flow WHERE id = ?", id);
     }
 
     @Transactional
@@ -177,8 +116,9 @@ public class RelationalFlowRepository implements FlowRepository {
         int imported = 0;
         for (CarFlow flow : flows) {
             if (findFlow(flow.id()).isEmpty()) {
-                insertHead(flow);
-                insertDetails(flow);
+                CarFlow normalized = normalizeLegacyFields(flow);
+                insertHead(normalized);
+                insertDetails(normalized);
                 imported++;
             }
         }
@@ -208,7 +148,7 @@ public class RelationalFlowRepository implements FlowRepository {
                 if (flow.isEmpty()) throw new IllegalStateException(
                         "Legacy CAR Flow content has no parent row: " + row.flowId());
                 deleteDetails(row.flowId());
-                insertDetails(flow.get(), row.content());
+                insertDetails(flow.get(), row.content().normalizeLegacyFields());
                 migrated++;
             }
             jdbc.update("DELETE FROM car_flow_content_legacy");
@@ -227,6 +167,10 @@ public class RelationalFlowRepository implements FlowRepository {
                 INSERT INTO car_flow_detail_migration (migration_key, completed_at, migrated_flows)
                 VALUES (?, ?, ?)
                 """, key, OffsetDateTime.now(), count);
+    }
+
+    private static CarFlow normalizeLegacyFields(CarFlow flow) {
+        return flow.toBuilder().problems(flow.problems().stream().map(FlowProblem::normalizeLegacyFields).toList()).build();
     }
 
     private void insertHead(CarFlow flow) {
@@ -517,6 +461,11 @@ public class RelationalFlowRepository implements FlowRepository {
         static FlowContent from(CarFlow f) {
             return new FlowContent(f.problems(), f.columnOrder(), f.groups(), f.selection(), f.rootCause(),
                     f.causes(), f.actions(), f.effectiveness());
+        }
+
+        FlowContent normalizeLegacyFields() {
+            return new FlowContent(problems.stream().map(FlowProblem::normalizeLegacyFields).toList(),
+                    columnOrder, groups, selection, rootCause, causes, actions, effectiveness);
         }
     }
 }

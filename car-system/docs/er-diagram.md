@@ -1,10 +1,65 @@
-# ER Diagram (snapshot schema v4)
+# ER Diagram (domain model and SQL Server persistence)
 
-> สถานะปัจจุบัน: `car_snapshot` คงอยู่เป็นข้อมูลต้นทาง/สำรอง ข้อมูล CAR Flow อ่านและเขียนผ่านตาราง SQL Server ตาม entities ด้านล่าง รวมตารางเชื่อมสำหรับหลายต่อหลายและตาราง config ของเทคนิคที่เลือกเท่านั้น `V3` ย้ายข้อมูลรายละเอียด JSON รุ่นก่อนเข้าตารางเหล่านี้ใน transaction แล้วล้างแถวจากตาราง legacy `car_flow_content_legacy`
+> สถานะปัจจุบัน: Spring Data JPA/Hibernate เป็น persistence หลัก. CAR และ Settings เก็บเป็น JSON payload ต่อ aggregate ใน `car_record` และ `car_settings`; Audit Log และ Problem Records เก็บเป็น rows; CAR Flow map กับตาราง normalized ด้านล่าง. `car_snapshot` เป็นแหล่ง import/สำรอง legacy เท่านั้น ไม่ใช่ active business store.
 
-แผนภาพนี้แสดง logical model ของ snapshot v4 และ CAR Flow ที่จัดเก็บเชิงสัมพันธ์แล้ว ลูกศร "อ้างถึง" ที่อยู่นอกชุด CAR Flow ยังคงเป็นรหัสอ้างอิงของข้อมูลเดิมใน snapshot; ความถูกต้องตรวจใน domain (`FlowValidator`, `CarRules`)
+แผนภาพแรกแสดง logical model และความสัมพันธ์ใน domain. การอ้างอิงข้ามชุด Flow ยังคงตรวจ business rules ใน domain (`FlowValidator`, `CarRules`) ไม่ได้สร้าง foreign key ทุกจุดในฐานข้อมูล
 
-ส่วนที่เพิ่มใน v4 (CAR Flow): `CAR_FLOW` และเอนทิตีลูก, `PROBLEM_RECORD`, และ `USER.projects`
+แผนภาพถัดไปแสดง physical tables ที่ JPA ใช้:
+
+```mermaid
+erDiagram
+    CAR_RECORD {
+        string id PK
+        int position
+        string car_code
+        string normalized_code UK
+        long version
+        json payload
+    }
+    CAR_SETTINGS {
+        int id PK
+        long version
+        json payload
+    }
+    CAR_AUDIT_LOG {
+        string id PK
+        datetime occurred_at
+        string actor_id
+        string actor_name
+        string channel
+        string on_behalf_of
+        string car_id
+        string car_code
+        string action
+        string detail
+    }
+    PROBLEM_RECORD {
+        string id PK
+        int position UK
+        string project_code
+        int frequency
+        double weight
+        date occurred_on
+    }
+    CAR_FLOW {
+        string id PK
+        string code UK
+        long version
+        datetime created_at
+        datetime updated_at
+    }
+    CAR_JPA_MIGRATION {
+        string migration_key PK
+        datetime completed_at
+        int imported_records
+    }
+    CAR_SNAPSHOT {
+        long id PK
+        json payload "legacy import/recovery only"
+    }
+```
+
+CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM`, `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, and `FLOW_HYPOTHESIS_CONFIG`.
 
 ```mermaid
 erDiagram
@@ -166,9 +221,9 @@ erDiagram
     }
 ```
 
-## Migration (schemaVersion)
+## Migration
 
-การ migrate ไฟล์ JSON เดิมยังทำใน `SnapshotMigrator` ทีละขั้นและสำรองไฟล์ก่อนเขียนทับ การสร้าง relational schema ใช้ Flyway; หลังสร้าง schema แล้ว `SnapshotFlowImporter` นำ CAR Flow จาก `car_snapshot` เข้า relational store ใน transaction และบันทึก marker เพื่อให้การนำเข้าทำซ้ำได้อย่างปลอดภัย โดยไม่ลบหรือแก้ `car_snapshot`
+การ migrate ไฟล์ JSON เดิมยังทำใน `SnapshotMigrator` ทีละขั้น. Flyway สร้าง SQL Server schema; startup migration อ่าน snapshot และ Flow tables เดิม แล้ว import ไปยัง JPA entities ภายใน transaction เดียว พร้อม `car_jpa_migration` marker. ถ้าพบข้อมูล JPA แต่ไม่มี marker จะหยุด startup แทนการเขียนทับข้อมูล. `car_snapshot` และ Flow tables เดิมไม่ถูกลบระหว่างการย้าย.
 
 | จาก → ถึง | สิ่งที่เปลี่ยน |
 |---|---|
@@ -177,5 +232,7 @@ erDiagram
 | **Flyway V2** | เพิ่มตารางหัว CAR Flow, scope projects และ config |
 | **Flyway V3** | สร้างตารางลูก/ความสัมพันธ์ตาม ER; เปลี่ยนชื่อตาราง JSON เดิมเป็น `car_flow_content_legacy`; ตอนเริ่มระบบย้ายแถว legacy แบบ atomic แล้วล้างแถวเมื่อสำเร็จ; นำเข้าจาก `car_snapshot` แบบ idempotent ด้วย marker `snapshot-v4`; ไม่ลบ snapshot |
 | **Flyway V4** | เพิ่ม foreign key ของ `CONFIRMED_CAUSE.rootCauseItemId` ไปยังรายการ Root Cause (เลือก analysis role ที่ตรงกับรายการเดิม) |
+| **Flyway V5** | รักษา precision ของ `FLOW_PROBLEM.weight` ด้วย `DECIMAL(38,18)` |
+| **Flyway V6** | สร้าง JPA tables สำหรับ CAR, Settings, Audit Log, Problem Records และ migration marker |
 
 ทดสอบใน `SnapshotStoreTest.migratesV3ToV4`, `migratesV1` (v1 → v4) และ `repositoryMigratesFileOnLoad`

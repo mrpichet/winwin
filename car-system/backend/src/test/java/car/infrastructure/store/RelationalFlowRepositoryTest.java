@@ -1,24 +1,19 @@
 package car.infrastructure.store;
 
 import car.domain.flow.CarFlow;
-import car.domain.flow.ChiSquareTest;
 import car.domain.flow.ConfirmedCause;
 import car.domain.flow.CauseKind;
 import car.domain.flow.EffectivenessMeasure;
 import car.domain.flow.EffectivenessResult;
 import car.domain.flow.FlowAction;
 import car.domain.flow.FlowFixtures;
+import car.domain.flow.FlowProblem;
 import car.domain.flow.FlowSelection;
-import car.domain.flow.rootcause.FmeaAnalysis;
-import car.domain.flow.rootcause.FmeaItem;
-import car.domain.flow.rootcause.FiveWhysAnalysis;
 import car.domain.flow.rootcause.FishboneAnalysis;
 import car.domain.flow.rootcause.FishboneCategory;
 import car.domain.flow.rootcause.FishboneItem;
 import car.domain.flow.rootcause.ItemSource;
 import car.domain.flow.rootcause.RootCauseState;
-import car.domain.flow.rootcause.WhyItem;
-import car.domain.flow.Technique;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.AfterEach;
@@ -29,8 +24,9 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class RelationalFlowRepositoryTest {
@@ -78,7 +74,8 @@ class RelationalFlowRepositoryTest {
         jdbc.execute("""
                 CREATE TABLE flow_problem (
                     flow_id VARCHAR(100), id VARCHAR(100), position INT, name VARCHAR(500), category VARCHAR(500),
-                    project_code VARCHAR(100), project_id VARCHAR(100), description CLOB, frequency INT, weight DOUBLE,
+                    project_code VARCHAR(100), project_id VARCHAR(100), description CLOB, frequency INT,
+                    weight DECIMAL(38, 18),
                     PRIMARY KEY(flow_id, id), UNIQUE(flow_id, position),
                     FOREIGN KEY(flow_id) REFERENCES car_flow(id) ON DELETE CASCADE
                 )
@@ -211,30 +208,6 @@ class RelationalFlowRepositoryTest {
     }
 
     @Test
-    void createUpdateAndReloadPersistsOnlySelectedTechniqueConfig() {
-        RelationalFlowRepository repository = new RelationalFlowRepository(jdbc);
-        CarFlow pareto = repository.insertFlow(FlowFixtures.flow(4));
-
-        assertEquals(1, pareto.version());
-        assertEquals(4, count("SELECT COUNT(*) FROM flow_pareto_weight"));
-        assertEquals(0, count("SELECT COUNT(*) FROM flow_hypothesis_config"));
-
-        CarFlow hypothesis = pareto.toBuilder().technique(Technique.HYPOTHESIS).alpha(0.1).build();
-        CarFlow updated = repository.updateFlow(hypothesis, pareto.version());
-        assertEquals(2, updated.version());
-        assertTrue(updated.weights().isEmpty());
-        assertEquals(ChiSquareTest.DEFAULT_ALPHA, pareto.alpha());
-
-        CarFlow restarted = new RelationalFlowRepository(jdbc).findFlow(updated.id()).orElseThrow();
-        assertEquals(Technique.HYPOTHESIS, restarted.technique());
-        assertEquals(0.1, restarted.alpha());
-        assertEquals(0, count("SELECT COUNT(*) FROM flow_pareto_weight"));
-        assertEquals(1, count("SELECT COUNT(*) FROM flow_hypothesis_config"));
-        assertEquals(updated.problems(), restarted.problems());
-        assertEquals(updated.groups(), restarted.groups());
-    }
-
-    @Test
     void legacyImportIsAtomicAndIdempotent() {
         RelationalFlowRepository repository = new RelationalFlowRepository(jdbc);
         TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(database));
@@ -252,10 +225,28 @@ class RelationalFlowRepositoryTest {
     }
 
     @Test
+    void legacyFieldRepairRunsOnlyWhenImportingOldFlowData() {
+        RelationalFlowRepository repository = new RelationalFlowRepository(jdbc);
+        CarFlow source = FlowFixtures.flow(2);
+        FlowProblem original = source.problems().getFirst();
+        FlowProblem legacy = new FlowProblem(original.id(), "", original.category(), original.projectCode(),
+                original.projectId(), original.description(), original.frequency(), original.weight());
+        assertEquals("", legacy.name());
+
+        CarFlow oldFlow = source.toBuilder().problems(source.problems().stream()
+                .map(problem -> problem.id().equals(original.id()) ? legacy : problem).toList()).build();
+        repository.importLegacyFlows(List.of(oldFlow));
+
+        FlowProblem imported = repository.findFlow(source.id()).orElseThrow().problems().getFirst();
+        assertEquals(original.category(), imported.name());
+        assertEquals("", imported.category());
+    }
+
+    @Test
     void migratesV2JsonOnceAndClearsLegacyRows() {
         RelationalFlowRepository repository = new RelationalFlowRepository(jdbc);
         CarFlow flow = completeFlow();
-        repository.insertFlow(flow);
+        repository.importLegacyFlows(List.of(flow));
         PersistedContent content = new PersistedContent(flow.problems(), flow.columnOrder(), flow.groups(),
                 flow.selection(), flow.rootCause(), flow.causes(), flow.actions(), flow.effectiveness());
         jdbc.update("INSERT INTO car_flow_content_legacy (flow_id, content) VALUES (?, ?)", flow.id(),
@@ -269,82 +260,6 @@ class RelationalFlowRepositoryTest {
         assertEquals(flow.rootCause(), reloaded.rootCause());
         assertEquals(flow.actions(), reloaded.actions());
         assertEquals(flow.effectiveness(), reloaded.effectiveness());
-    }
-
-    @Test
-    void roundTripsEveryFlowEntityAndRelationship() {
-        RelationalFlowRepository repository = new RelationalFlowRepository(jdbc);
-        CarFlow source = completeFlow();
-
-        CarFlow loaded = repository.insertFlow(source);
-
-        assertEquals(source.problems(), loaded.problems());
-        assertEquals(source.columnOrder(), loaded.columnOrder());
-        assertEquals(source.groups(), loaded.groups());
-        assertEquals(source.selection(), loaded.selection());
-        assertEquals(source.rootCause(), loaded.rootCause());
-        assertEquals(source.causes(), loaded.causes());
-        assertEquals(source.actions(), loaded.actions());
-        assertEquals(source.effectiveness(), loaded.effectiveness());
-        assertEquals(source.scope(), loaded.scope());
-        assertEquals(4, count("SELECT COUNT(*) FROM flow_problem"));
-        assertEquals(7, count("SELECT COUNT(*) FROM flow_problem_column"));
-        assertEquals(4, count("SELECT COUNT(*) FROM problem_group_problem"));
-        assertEquals(2, count("SELECT COUNT(*) FROM flow_selection_group"));
-        assertEquals(2, count("SELECT COUNT(*) FROM root_cause_analysis"));
-        assertEquals(2, count("SELECT COUNT(*) FROM root_cause_item"));
-        assertEquals(1, count("SELECT COUNT(*) FROM flow_action_cause"));
-        assertEquals(1, count("SELECT COUNT(*) FROM effectiveness_measure"));
-    }
-
-    @Test
-    void roundTripsFiveWhysAndFmeaRootCauseItems() {
-        RelationalFlowRepository repository = new RelationalFlowRepository(jdbc);
-        CarFlow base = FlowFixtures.flow(6);
-        var timestamp = base.createdAt();
-        RootCauseState whys = new RootCauseState(new FiveWhysAnalysis(java.util.List.of(
-                new WhyItem("why-1", 1, "Why?", "Because", ItemSource.SYSTEM_RULE))),
-                new FiveWhysAnalysis(java.util.List.of(
-                        new WhyItem("why-1", 1, "Why?", "Because", ItemSource.USER_EDITED))),
-                ItemSource.SYSTEM_RULE, null, timestamp);
-        RootCauseState fmea = new RootCauseState(new FmeaAnalysis(java.util.List.of(
-                new FmeaItem("fmea-1", "Mode", "Effect", "Cause", 8, 4, 3, ItemSource.SYSTEM_LLM))),
-                new FmeaAnalysis(java.util.List.of(
-                        new FmeaItem("fmea-1", "Mode", "Effect", "Cause", 8, 4, 3, ItemSource.USER_EDITED))),
-                ItemSource.SYSTEM_LLM, "generated", timestamp);
-        CarFlow whyFlow = reidentified(base, "flow-why", "FLOW-2026-WHY", whys);
-        CarFlow fmeaFlow = reidentified(base, "flow-fmea", "FLOW-2026-FMEA", fmea);
-
-        assertEquals(whys, repository.insertFlow(whyFlow).rootCause());
-        assertEquals(fmea, repository.insertFlow(fmeaFlow).rootCause());
-    }
-
-    @Test
-    void rollsBackPartialUpdateWhenChildRelationshipFails() {
-        RelationalFlowRepository repository = new RelationalFlowRepository(jdbc);
-        CarFlow original = repository.insertFlow(FlowFixtures.flow(4));
-        CarFlow invalid = original.toBuilder().actions(java.util.List.of(
-                new FlowAction("bad-action", "Bad link", null, "u", java.time.LocalDate.now(),
-                        java.util.List.of("missing-cause")))).build();
-        TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(database));
-
-        assertThrows(RuntimeException.class, () -> tx.execute(status -> repository.updateFlow(invalid, 1)));
-        CarFlow after = new RelationalFlowRepository(jdbc).findFlow(original.id()).orElseThrow();
-        assertEquals(1, after.version());
-        assertEquals(original.problems(), after.problems());
-        assertTrue(after.actions().isEmpty());
-    }
-
-    @Test
-    void deleteChecksVersionAndRemovesAllRelationships() {
-        RelationalFlowRepository repository = new RelationalFlowRepository(jdbc);
-        CarFlow flow = repository.insertFlow(completeFlow());
-
-        assertThrows(RuntimeException.class, () -> repository.deleteFlow(flow.id(), flow.version() + 1));
-        repository.deleteFlow(flow.id(), flow.version());
-
-        assertTrue(repository.findFlow(flow.id()).isEmpty());
-        assertEquals(0, count("SELECT COUNT(*) FROM flow_problem WHERE flow_id = ?", flow.id()));
     }
 
     static CarFlow completeFlow() {

@@ -20,18 +20,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named = "RUN_CAR_SQLSERVER_IT", matches = "true")
 class RelationalFlowSqlServerIT {
-    @Autowired private RelationalFlowRepository flows;
-    @Autowired private SnapshotJpaRepository snapshots;
+    @Autowired private JpaFlowRepository flows;
     @Autowired private JdbcTemplate jdbc;
 
     @Test
-    void flywaySnapshotImportAndCrudPreserveSnapshot() {
+    void flywaySnapshotImportAndJpaCrudPreserveSnapshot() {
         String initialSnapshotHash = System.getenv("CAR_SNAPSHOT_SHA256_BEFORE");
         assertTrue(initialSnapshotHash != null && !initialSnapshotHash.isBlank(),
                 "Set CAR_SNAPSHOT_SHA256_BEFORE from a read-only pre-migration snapshot hash");
 
-        Snapshot snapshot = JsonMappers.snapshotMapper().readValue(snapshots.findById(1L).orElseThrow()
-                .getPayload().getBytes(java.nio.charset.StandardCharsets.UTF_8), Snapshot.class);
+        String payload = jdbc.queryForObject("SELECT payload FROM dbo.car_snapshot WHERE id = ?", String.class, 1L);
+        Snapshot snapshot = JsonMappers.snapshotMapper().readValue(payload, Snapshot.class);
         assertEquals(snapshot.flows().size(), flows.findAllFlows().size());
         assertEquals(0, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM dbo.car_flow_content_legacy", Integer.class));
@@ -49,7 +48,7 @@ class RelationalFlowSqlServerIT {
                 Integer.class, updated.id()));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM flow_hypothesis_config WHERE flow_id = ?",
                 Integer.class, updated.id()));
-        CarFlow reloaded = new RelationalFlowRepository(jdbc).findFlow(updated.id()).orElseThrow();
+        CarFlow reloaded = flows.findFlow(updated.id()).orElseThrow();
         assertEquals(updated.rootCause(), reloaded.rootCause());
         assertEquals(updated.actions(), reloaded.actions());
         assertEquals(updated.effectiveness(), reloaded.effectiveness());

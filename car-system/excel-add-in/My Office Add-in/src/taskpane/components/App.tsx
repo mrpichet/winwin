@@ -1,43 +1,253 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from 'react';
+import {
+  confirmProblemImport,
+  getSession,
+  ImportValidationError,
+  listFlows,
+  problemImportRowErrors,
+  problemImportSummary,
+  previewProblemImport,
+  setActor,
+  type FlowListItem,
+  type ProblemImportReport,
+  type ProblemImportRow,
+  type SessionInfo,
+} from '../problemImportApi';
+import { readActiveWorksheetRows } from '../problemImport';
 
-type AppProps = {
-  title?: string;
-};
+export default function App({ title = 'CAR Excel Import' }: { title?: string }) {
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [flows, setFlows] = useState<FlowListItem[]>([]);
+  const [actorChoice, setActorChoice] = useState('');
+  const [flowId, setFlowId] = useState('');
+  const [rows, setRows] = useState<ProblemImportRow[]>([]);
+  const [report, setReport] = useState<ProblemImportReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [imported, setImported] = useState(false);
 
-export default function App({ title = "Car System" }: AppProps) {
-
-  const [result, setResult] = useState("");
-  const [error, setError] = useState("");
-
-  async function readSelectedRange() {
-    setError("");
-
-    try {
-      await Excel.run(async (context) => {
-        const range = context.workbook.getSelectedRange();
-        range.load("address, values");
-        await context.sync();
-
-        setResult(
-          `${range.address}\n${JSON.stringify(range.values, null, 2)}`
-        );
+  useEffect(() => {
+    let active = true;
+    setBusy(true);
+    setStatus('Loading CAR session…');
+    void getSession()
+      .then(async (current) => {
+        if (!active) return;
+        setSession(current);
+        setActorChoice(current.actor?.id ?? '');
+        if (current.actor) {
+          const accessibleFlows = await listFlows();
+          if (active) setFlows(accessibleFlows.filter((flow) => flow.canEdit));
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(messageOf(reason));
+      })
+      .finally(() => {
+        if (active) {
+          setBusy(false);
+          setStatus('');
+        }
       });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const resetPreview = () => {
+    setRows([]);
+    setReport(null);
+    setError('');
+    setStatus('');
+    setImported(false);
+  };
+
+  const chooseActor = async () => {
+    if (!actorChoice) return;
+    setBusy(true);
+    setError('');
+    setStatus('Setting the CAR actor…');
+    try {
+      const current = await setActor(actorChoice);
+      setSession(current);
+      const accessibleFlows = await listFlows();
+      setFlows(accessibleFlows.filter((flow) => flow.canEdit));
+      setFlowId('');
+      resetPreview();
+    } catch (reason) {
+      setError(messageOf(reason));
+    } finally {
+      setBusy(false);
+      setStatus('');
     }
-  }
+  };
+
+  const sendToCar = async () => {
+    const flow = flows.find((candidate) => candidate.id === flowId);
+    if (!flow) {
+      setError('Choose a CAR that you can edit.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setReport(null);
+    setStatus('Reading the active worksheet and validating rows…');
+    try {
+      const worksheet = await readActiveWorksheetRows();
+      if (worksheet.error) {
+        setError(worksheet.error);
+        return;
+      }
+      setRows(worksheet.rows);
+      const result = await previewProblemImport(flow.id, flow.version, worksheet.rows);
+      setReport(result);
+      setStatus(`Preview ready from ${worksheet.address}. Review every row before confirming.`);
+    } catch (reason) {
+      setError(messageOf(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmImport = async () => {
+    const flow = flows.find((candidate) => candidate.id === flowId);
+    if (!flow || !report?.readyToImport || imported) return;
+    setBusy(true);
+    setError('');
+    setStatus('Importing rows into CAR…');
+    try {
+      const outcome = await confirmProblemImport(flow.id, flow.version, rows);
+      setReport(outcome.report);
+      if (outcome.flow) {
+        setImported(true);
+        setStatus(`Import complete: ${outcome.report.importedRows} imported, ${outcome.report.failedRows} failed.`);
+        setFlows((current) => current.map((item) => item.id === flow.id
+          ? { ...item, version: item.version + 1 }
+          : item));
+      } else {
+        setError('The import was not saved. Review the returned row errors.');
+      }
+    } catch (reason) {
+      if (reason instanceof ImportValidationError) {
+        setReport(reason.report);
+      }
+      setError(messageOf(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selectedFlow = flows.find((flow) => flow.id === flowId);
 
   return (
-    <main style={{ padding: 16, fontFamily: "Arial" }}>
+    <main style={{ padding: 16, fontFamily: 'Arial, sans-serif', color: '#242424' }}>
       <h2>{title}</h2>
-      <p>เลือกช่วงข้อมูลใน Excel แล้วกดปุ่ม</p>
+      <p>Send the active worksheet to Step 2: Problem Table. The Excel ID column is ignored; CAR generates IDs. Format Weight as Text to retain more than 15 significant digits.</p>
 
-      <button onClick={readSelectedRange}>
-        อ่านข้อมูลที่เลือก
+      {session && (
+        <section style={{ display: 'grid', gap: 8, marginBottom: 16 }}>
+          <label>
+            CAR actor
+            <select
+              aria-label="CAR actor"
+              value={actorChoice}
+              disabled={busy}
+              onChange={(event) => setActorChoice(event.target.value)}
+              style={{ display: 'block', width: '100%', minHeight: 34, marginTop: 4 }}
+            >
+              <option value="">Select actor</option>
+              {session.users.filter((user) => user.active).map((user) => (
+                <option key={user.id} value={user.id}>{user.name}</option>
+              ))}
+            </select>
+          </label>
+          <button type="button" disabled={busy || !actorChoice} onClick={() => void chooseActor()}>
+            Use actor
+          </button>
+        </section>
+      )}
+
+      <label>
+        CAR
+        <select
+          aria-label="CAR"
+          value={flowId}
+          disabled={busy || flows.length === 0}
+          onChange={(event) => {
+            setFlowId(event.target.value);
+            resetPreview();
+          }}
+          style={{ display: 'block', width: '100%', minHeight: 34, marginTop: 4, marginBottom: 12 }}
+        >
+          <option value="">Select a CAR you can edit</option>
+          {flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.code} — {flow.title}</option>)}
+        </select>
+      </label>
+
+      <button type="button" disabled={busy || !selectedFlow || imported} onClick={() => void sendToCar()}>
+        Send to CAR
+      </button>
+      <button type="button" disabled={busy || rows.length === 0 || imported} onClick={resetPreview} style={{ marginLeft: 8 }}>
+        Clear preview
       </button>
 
-      {result && <pre style={{ whiteSpace: "pre-wrap" }}>{result}</pre>}
-      {error && <p style={{ color: "red" }}>{error}</p>}
+      {status && <p role="status" aria-live="polite">{status}</p>}
+      {error && <p role="alert" style={{ color: '#b10e1c' }}>{error}</p>}
+      {flows.length === 0 && session?.actor && !busy && <p>No editable CAR flows are available for this actor.</p>}
+
+      {report && (
+        <section aria-label="Import preview" style={{ marginTop: 16 }}>
+          <h3>{imported ? 'Import results' : 'Review before import'}</h3>
+          <p>{problemImportSummary(report, imported)}</p>
+          {report.globalErrors.length > 0 && (
+            <ul role="alert">{report.globalErrors.map((message) => <li key={message}>{message}</li>)}</ul>
+          )}
+          {problemImportRowErrors(report).length > 0 && (
+            <ul role="alert" style={{ color: '#b10e1c' }}>
+              {problemImportRowErrors(report).map((message) => <li key={message}>{message}</li>)}
+            </ul>
+          )}
+          <div style={{ overflowX: 'auto', maxHeight: '40vh', marginBottom: 12 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr>
+                  {['Row', 'Problem Name', 'Category', 'Frequency', 'Weight', 'Project ID', 'Status'].map((header) => (
+                    <th key={header} scope="col" style={{ textAlign: 'left', borderBottom: '1px solid #888', padding: 4 }}>{header}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const result = report.rows.find((item) => item.rowNumber === row.rowNumber);
+                  return (
+                    <tr key={row.rowNumber}>
+                      <td>{row.rowNumber}</td>
+                      <td>{row.problemName}</td>
+                      <td>{row.category}</td>
+                      <td>{row.frequency}</td>
+                      <td>{row.weight}</td>
+                      <td>{row.projectId}</td>
+                      <td>{result?.status ?? '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <button
+            type="button"
+            disabled={busy || !report.readyToImport || imported}
+            onClick={() => void confirmImport()}
+          >
+            {imported ? 'Imported' : 'Confirm import'}
+          </button>
+        </section>
+      )}
     </main>
   );
+}
+
+function messageOf(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
 }

@@ -202,6 +202,8 @@ Content-Type: `application/problem+json` ทุกกรณีมีฟิลด
 | GET | `/flows/{id}` | – | – |
 | PUT | `/flows/{id}/scope` | เหมือน POST + `version` | 1 |
 | PUT | `/flows/{id}/problems` | `{version, problems: [{id, name, category, projectCode, description?, frequency, weight}], columnOrder[]}` | 2 |
+| POST | `/flows/{id}/problems/import/preview` | `{version, rows: [{rowNumber, problemName, category, description, frequency, weight, projectId}]}` → `ProblemImportReport`; ไม่บันทึก | 2 |
+| POST | `/flows/{id}/problems/import` | body เดียวกับ preview → `{report, flow}`; บันทึกเมื่อทุกรายการผ่านเท่านั้น, `422` เมื่อมีข้อผิดพลาด | 2 |
 | POST | `/flows/{id}/groups/suggest` | – (ไม่บันทึก) → `[{id, name, problemIds[], origin: SYSTEM}]` | 3 |
 | PUT | `/flows/{id}/groups` | `{version, groups: [{id, name, problemIds[], origin}]}` | 3 |
 | PUT | `/flows/{id}/calculation` | `{version, technique, alpha: 0.01|0.05|0.1, weights: {groupId: 1–10}}` | 4 |
@@ -212,6 +214,17 @@ Content-Type: `application/problem+json` ทุกกรณีมีฟิลด
 | PUT | `/flows/{id}/causes` | `{version, causes: [{id, text, kind: OCCURRENCE|ESCAPE, rootCauseItemId?}]}` | 7 |
 | PUT | `/flows/{id}/actions` | `{version, actions: [{id, title, details, ownerId, dueDate, causeIds[]}], confirm: true}` | 8 |
 | PUT | `/flows/{id}/effectiveness` | `{version, measures: [{id, metric, before, after, lowerIsBetter}], checkedOn, conclusion?}` | 9 |
+
+การนำเข้าปัญหาใช้ไฟล์ `.xlsx` หรือ Excel Add-in ได้ โดยทั้งสองช่องทางส่งข้อมูลไปยัง service เดียวกัน:
+
+- คอลัมน์ใน worksheet ต้องเรียง `ID | Problem Name | Category | Description | Frequency | Weight | Project ID`; `ID` ใช้ตรวจรูปแบบเท่านั้นและไม่ถูกส่งให้ backend ระบบสร้างรหัสใหม่
+- `frequency` ต้องเป็นจำนวนเต็มตามกฎ Step 2; `weight` ส่งเป็นข้อความตัวเลขเพื่อรักษาทศนิยม และฐานข้อมูลเก็บเป็น `DECIMAL(38,18)`. ใน Excel Add-in ให้ตั้งรูปแบบเซลล์ Weight เป็น Text เมื่อจำเป็นต้องเก็บเกิน 15 significant digits (ข้อจำกัดความแม่นยำของตัวเลขใน Excel)
+- `category` เป็นข้อความอิสระตามการเลือกของโครงการนี้ ไม่มี Category catalogue ให้ตรวจเทียบ
+- `projectId` ต้องอ้างถึงโครงการที่ active และอยู่ใน scope ของ CAR
+- Preview ไม่บันทึก; confirmation ตรวจซ้ำทั้งชุดและบันทึกแบบ transaction ผ่าน `CarFlowService` และ repository เดิม; validation error ตอบ `422` พร้อมผลรายแถว ไม่มี partial import
+- Web จำกัดไฟล์ `.xlsx` ไม่เกิน 10 MB และไม่เกิน 500 แถว; Add-in อ่าน active worksheet และจำกัด 500 แถว
+
+Add-in ต้องโฮสต์บน HTTPS origin เดียวกับ CAR Web/API เพื่อใช้ session cookie และ CSRF token เดิม โดย reverse proxy ต้องส่งต่อ `/api/v1` ไป backend และคง cookie/session headers ไว้ ไม่เปิด CORS แบบ wildcard. ระบบปัจจุบันไม่มีการยืนยันตัวตนจริง; actor selection เป็นการเลือกผู้กระทำใน session ไม่ใช่ authentication. อย่าเผยแพร่ Add-in สู่ผู้ใช้ภายนอกจนกว่าจะมี identity provider และการอนุญาตระดับผู้ใช้ที่เหมาะสม.
 
 `RootCauseItem` เป็นรูปแบบเรียบเดียวกันทุกวิธี (ช่องที่ไม่เกี่ยวเป็น `null`):
 `{id, source, category (6M), cause, level, question, answer, failureMode, effect, severity, occurrence, detection, rpn}`

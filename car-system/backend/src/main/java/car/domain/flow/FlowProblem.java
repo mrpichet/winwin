@@ -1,5 +1,7 @@
 package car.domain.flow;
 
+import java.math.BigDecimal;
+
 /**
  * แถวในตารางปัญหาของ CAR Flow (ขั้นที่ 2) — สำเนาจากทะเบียนปัญหาหรือเพิ่มเองในขั้นนี้.
  *
@@ -13,15 +15,20 @@ package car.domain.flow;
  * @param weight      น้ำหนัก (1–10)
  */
 public record FlowProblem(String id, String name, String category, String projectCode, String projectId,
-                          String description, int frequency, double weight) {
+                          String description, int frequency, BigDecimal weight) {
+
+    public FlowProblem(String id, String name, String category, String projectCode, String projectId,
+                       String description, int frequency, double weight) {
+        this(id, name, category, projectCode, projectId, description, frequency, BigDecimal.valueOf(weight));
+    }
 
     /** รองรับข้อมูล flow รุ่นก่อนที่ยังไม่มี projectId. */
     public FlowProblem(String id, String name, String category, String projectCode, String description,
                        int frequency, double weight) {
-        this(id, name, category, projectCode, projectCode, description, frequency, weight);
+        this(id, name, category, projectCode, projectCode, description, frequency, BigDecimal.valueOf(weight));
     }
 
-    /** ทำความสะอาดข้อมูลนำเข้ารุ่นเก่าที่เก็บ project id ซ้ำใน name/description และใช้ category เป็นชื่อปัญหา. */
+    /** Legacy snapshot repairs are applied explicitly during migration, not to current import rows. */
     public FlowProblem {
         if (category == null) {
             category = "";
@@ -29,16 +36,17 @@ public record FlowProblem(String id, String name, String category, String projec
         if (projectId == null || projectId.isBlank()) {
             projectId = projectCode;
         }
+    }
+
+    /** Repairs the legacy field layout when importing pre-relational snapshots. */
+    public FlowProblem normalizeLegacyFields() {
         if ((name == null || name.isBlank()) && category != null && !category.isBlank()) {
-            name = category;
-            category = "";
+            return new FlowProblem(id, category, "", projectCode, projectId, description, frequency, weight);
         } else if (name != null && !name.isBlank() && name.equals(description)
                 && category != null && !category.isBlank()) {
-            projectId = name;
-            name = category;
-            category = "";
-            description = null;
+            return new FlowProblem(id, category, "", projectCode, name, null, frequency, weight);
         }
+        return this;
     }
 
     /**
@@ -48,6 +56,7 @@ public record FlowProblem(String id, String name, String category, String projec
      * @return แถวในตาราง
      */
     public static FlowProblem of(ProblemRecord r) {
-        return new FlowProblem(r.id(), r.name(), r.category(), r.projectCode(), r.description(), r.frequency(), r.weight());
+        return new FlowProblem(r.id(), r.name(), r.category(), r.projectCode(), r.projectCode(), r.description(),
+                r.frequency(), BigDecimal.valueOf(r.weight()));
     }
 }

@@ -7,8 +7,7 @@ import java.util.Optional;
 import car.domain.error.VersionConflictException;
 
 /**
- * Port สำหรับเก็บ CAR (implementation ปัจจุบันคือ InMemoryCarRepository + JSON snapshot
- * เปลี่ยนเป็น Database จริงได้โดย implement interface นี้ใหม่).
+ * Port สำหรับเก็บ CAR; production implementation ใช้ Spring Data JPA.
  * <p>ทุกเมธอดคืน "สำเนา" ของข้อมูล เพื่อให้การแก้ไขต้องผ่าน {@link #update(Car, long)} เท่านั้น</p>
  */
 public interface CarRepository {

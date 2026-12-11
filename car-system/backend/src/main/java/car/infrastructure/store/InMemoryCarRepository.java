@@ -29,15 +29,14 @@ import java.util.logging.Logger;
 import car.domain.error.NotFoundException;
 
 /**
- * In-memory store ของ CAR, การตั้งค่า และ AuditLog พร้อม snapshot เป็นไฟล์ JSON (Jackson).
+ * In-memory test adapter สำหรับ CAR, การตั้งค่า, AuditLog และ CAR Flow พร้อม snapshot JSON.
  * <ul>
  *   <li>Thread-safe ด้วย {@link ReentrantReadWriteLock}: อ่านพร้อมกันได้ เขียนทีละรายการ</li>
  *   <li>Optimistic concurrency: version ต้องตรงจึงบันทึกได้ ไม่เช่นนั้นโยน {@link VersionConflictException}</li>
  *   <li>คืน/รับ "สำเนาเชิงลึก" เสมอ ป้องกันการแก้ข้อมูลในหน่วยความจำโดยไม่ผ่าน repository</li>
  *   <li>ทุกการเขียนบันทึกไฟล์แบบ atomic และสำรองไฟล์เดิม ถ้าบันทึกไฟล์ไม่สำเร็จจะคืนค่าข้อมูลในหน่วยความจำ</li>
  * </ul>
- * <p>การเปลี่ยนเป็น Database จริง: implement {@link CarRepository}, {@link SettingsRepository},
- * {@link AuditLogRepository} ด้วย JDBC/JPA แล้วเปลี่ยน bean ใน car.api โดยชั้น Application ไม่ต้องแก้</p>
+ * <p>Production wiring ใช้ Spring Data JPA ผ่าน {@link JpaBusinessRepository} และ {@link JpaFlowRepository}.</p>
  */
 public class InMemoryCarRepository implements CarRepository, SettingsRepository, AuditLogRepository, DataAdminPort,
         FlowRepository, ProblemRecordRepository {
@@ -55,7 +54,6 @@ public class InMemoryCarRepository implements CarRepository, SettingsRepository,
     private final JsonMapper mapper;
     private final Supplier<Snapshot> seed;
     private final Clock clock;
-    private final RelationalFlowRepository relationalFlows;
 
     /**
      * สร้าง store: โหลดไฟล์ (migrate ถ้าเป็นเวอร์ชันเก่า) หรือใช้ seed data ถ้ายังไม่มีไฟล์.
@@ -66,16 +64,10 @@ public class InMemoryCarRepository implements CarRepository, SettingsRepository,
      * @param clock  นาฬิกา
      */
     public InMemoryCarRepository(SnapshotStorage file, JsonMapper mapper, Supplier<Snapshot> seed, Clock clock) {
-        this(file, mapper, seed, clock, null);
-    }
-
-    public InMemoryCarRepository(SnapshotStorage file, JsonMapper mapper, Supplier<Snapshot> seed, Clock clock,
-                                 RelationalFlowRepository relationalFlows) {
         this.file = file;
         this.mapper = mapper;
         this.seed = seed;
         this.clock = clock;
-        this.relationalFlows = relationalFlows;
         // Step 1: โหลดจากไฟล์ถ้ามี ไม่เช่นนั้นใช้ seed
         Optional<SnapshotFile.Loaded> loaded = file == null ? Optional.empty() : file.read();
         load(loaded.map(SnapshotFile.Loaded::snapshot).orElseGet(seed));
@@ -443,9 +435,6 @@ public class InMemoryCarRepository implements CarRepository, SettingsRepository,
             Snapshot seedSnapshot = seed.get();
             load(seedSnapshot);
             persist();
-            if (relationalFlows != null) {
-                relationalFlows.replaceAllFlows(seedSnapshot.flows());
-            }
             LOG.info(() -> "Reset to seed data (backup: " + backup + ")");
             return backup;
         } finally {

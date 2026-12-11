@@ -2,6 +2,8 @@ package car.domain.flow;
 
 import car.domain.error.FieldError;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -366,9 +368,26 @@ public final class FlowValidator {
         }
     }
 
-    private static void weight(List<FieldError> e, String field, double w) {
-        if (!Double.isFinite(w) || w < MIN_WEIGHT || w > MAX_WEIGHT) {
+    private static void weight(List<FieldError> e, String field, BigDecimal w) {
+        if (w == null || w.compareTo(BigDecimal.valueOf(MIN_WEIGHT)) < 0
+                || w.compareTo(BigDecimal.valueOf(MAX_WEIGHT)) > 0) {
             e.add(new FieldError(field, "น้ำหนักต้องอยู่ระหว่าง 1–10"));
+            return;
         }
+        try {
+            if (w.setScale(18, RoundingMode.UNNECESSARY).precision() > 38) {
+                e.add(new FieldError(field, "น้ำหนักต้องมีทศนิยมไม่เกิน 18 ตำแหน่ง"));
+            }
+        } catch (ArithmeticException ex) {
+            e.add(new FieldError(field, "น้ำหนักต้องมีทศนิยมไม่เกิน 18 ตำแหน่ง"));
+        }
+    }
+
+    private static void weight(List<FieldError> e, String field, double w) {
+        if (!Double.isFinite(w)) {
+            e.add(new FieldError(field, "น้ำหนักต้องอยู่ระหว่าง 1–10"));
+            return;
+        }
+        weight(e, field, BigDecimal.valueOf(w));
     }
 }

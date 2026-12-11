@@ -2,14 +2,17 @@ package car.api.controller;
 
 import car.api.dto.FlowDtos;
 import car.api.dto.FlowDtos.FlowDetailResponse;
+import car.api.dto.ProblemImportDtos;
 import car.application.flow.CarFlowService;
 import car.application.flow.FlowCommands;
 import car.application.flow.FlowViews;
+import car.application.flow.ProblemImportService;
 import car.domain.flow.EffectivenessResult;
 import car.domain.flow.ProblemGroup;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -38,14 +41,16 @@ public class FlowController {
     private static final String ID = "^[A-Za-z0-9-]{1,60}$";
 
     private final CarFlowService service;
+    private final ProblemImportService problemImports;
 
     /**
      * สร้าง controller.
      *
      * @param service use case
      */
-    public FlowController(CarFlowService service) {
+    public FlowController(CarFlowService service, ProblemImportService problemImports) {
         this.service = service;
+        this.problemImports = problemImports;
     }
 
     /**
@@ -111,6 +116,22 @@ public class FlowController {
     @PutMapping("/{id}/problems")
     public FlowDetailResponse problems(@PathVariable @Pattern(regexp = ID) String id, @Valid @RequestBody FlowDtos.ProblemsBody body) {
         return FlowDetailResponse.of(service.saveProblems(id, body.version(), new FlowCommands.Problems(body.problems(), body.columnOrder())));
+    }
+
+    @PostMapping("/{id}/problems/import/preview")
+    public ProblemImportService.Report previewProblemImport(@PathVariable @Pattern(regexp = ID) String id,
+                                                            @Valid @RequestBody ProblemImportDtos.ImportBody body) {
+        return problemImports.preview(id, body.version(), body.toCommand());
+    }
+
+    @PostMapping("/{id}/problems/import")
+    public ResponseEntity<ProblemImportDtos.ConfirmResponse> importProblems(
+            @PathVariable @Pattern(regexp = ID) String id, @Valid @RequestBody ProblemImportDtos.ImportBody body) {
+        ProblemImportService.Outcome outcome = problemImports.confirm(id, body.version(), body.toCommand());
+        ProblemImportDtos.ConfirmResponse response = new ProblemImportDtos.ConfirmResponse(outcome.report(),
+                outcome.flow() == null ? null : FlowDetailResponse.of(outcome.flow()));
+        return ResponseEntity.status(outcome.flow() == null ? HttpStatus.UNPROCESSABLE_ENTITY : HttpStatus.OK)
+                .body(response);
     }
 
     /**
