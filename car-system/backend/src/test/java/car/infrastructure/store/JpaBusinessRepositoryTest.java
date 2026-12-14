@@ -26,6 +26,8 @@ class JpaBusinessRepositoryTest {
     @Autowired private JpaBusinessRepository repository;
     @Autowired private DataAdminPort dataAdmin;
     @Autowired private JpaSnapshotMigrationService migration;
+    @Autowired private JpaFlowRepository flows;
+    @Autowired private JpaMigrationDataRepository migrations;
 
     @BeforeEach
     void reset() {
@@ -86,5 +88,29 @@ class JpaBusinessRepositoryTest {
 
         assertEquals(carCount, repository.findAll().size());
         assertEquals(problemCount, repository.findAllProblemRecords().size());
+    }
+
+    @Test
+    void migratesBusinessSnapshotWithoutReplacingExistingFlows() {
+        var existingFlows = flows.findAllFlows();
+        repository.clearBusinessData();
+        migrations.deleteById("business-persistence-jpa-v1");
+
+        migration.migrateIfNeeded();
+
+        assertTrue(migrations.existsById("business-persistence-jpa-v1"));
+        assertFalse(repository.isEmpty());
+        assertEquals(existingFlows, flows.findAllFlows());
+    }
+
+    @Test
+    void refusesMigrationWhenBusinessTablesAlreadyContainData() {
+        int carCount = repository.findAll().size();
+        migrations.deleteById("business-persistence-jpa-v1");
+
+        assertThrows(IllegalStateException.class, migration::migrateIfNeeded);
+
+        assertFalse(migrations.existsById("business-persistence-jpa-v1"));
+        assertEquals(carCount, repository.findAll().size());
     }
 }

@@ -59,6 +59,15 @@ describe('validateProblems (ขั้นที่ 2)', () => {
     expect(validateProblems([problem('P1', { frequency: 0 })], null).problems).toContain('มากกว่า 0');
     expect(validateProblems([], null).problems).toContain('อย่างน้อย 1');
   });
+
+  it('uses Weight as part of the duplicate key and compares equivalent decimal text equally', () => {
+    const first = problem('P1', { name: 'Same problem', weight: '2' });
+    const differentWeight = problem('P2', { name: 'Same problem', weight: '2.5' });
+    const identical = problem('P3', { name: 'Same problem', weight: '2.000' });
+
+    expect(validateProblems([first, differentWeight], ['PRJ-A'])).toEqual({});
+    expect(validateProblems([first, identical], ['PRJ-A'])['problems[1].name']).toContain('ข้อมูลซ้ำ');
+  });
 });
 
 describe('validateGroups (ขั้นที่ 3)', () => {

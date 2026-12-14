@@ -87,20 +87,6 @@ public class ProblemImportService {
         List<String> knownProjects = settings.load().getProjects().stream()
                 .filter(Project::active).map(Project::code).toList();
 
-        for (int i = 0; i < parsedRows.size(); i++) {
-            ParsedRow parsed = parsedRows.get(i);
-            List<RowIssue> issues = new ArrayList<>(parsed.issues());
-            List<FlowProblem> validPrevious = parsedRows.subList(0, i).stream()
-                    .filter(previous -> previous.issues().isEmpty()).map(ParsedRow::problem).toList();
-            if (parsed.issues().isEmpty() && isDuplicate(parsed.problem(), flow.problems(), validPrevious)) {
-                issues.add(new RowIssue("problemName", "ข้อมูลซ้ำกับรายการเดิมหรือแถวอื่นในไฟล์"));
-            }
-            if (!issues.isEmpty()) {
-                results.set(parsed.resultIndex(), new RowResult(parsed.source().rowNumber(), RowStatus.INVALID,
-                        List.copyOf(issues)));
-            }
-        }
-
         List<FieldError> domainErrors = FlowValidator.problems(combined, flow.columnOrder(), flow.scope(), knownProjects);
         for (FieldError error : domainErrors) {
             Matcher match = PROBLEM_FIELD.matcher(error.field());
@@ -178,12 +164,6 @@ public class ProblemImportService {
         }
     }
 
-    private static boolean isDuplicate(FlowProblem problem, List<FlowProblem> existing, List<FlowProblem> imported) {
-        DuplicateKey key = DuplicateKey.of(problem);
-        return existing.stream().anyMatch(p -> DuplicateKey.of(p).equals(key))
-                || imported.stream().anyMatch(p -> DuplicateKey.of(p).equals(key));
-    }
-
     private static void addIssue(List<RowResult> results, int rowNumber, String field, String message) {
         for (int i = 0; i < results.size(); i++) {
             RowResult result = results.get(i);
@@ -218,14 +198,6 @@ public class ProblemImportService {
     }
 
     private record Prepared(CarFlow flow, Report report, List<FlowProblem> importedProblems) {
-    }
-
-    private record DuplicateKey(String name, String category, String description, String projectCode,
-                                int frequency, BigDecimal weight) {
-        static DuplicateKey of(FlowProblem problem) {
-            return new DuplicateKey(problem.name(), problem.category(), problem.description(), problem.projectCode(),
-                    problem.frequency(), problem.weight() == null ? null : problem.weight().stripTrailingZeros());
-        }
     }
 
     public record Row(int rowNumber, String problemName, String category, String description,

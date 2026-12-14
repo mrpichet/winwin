@@ -35,9 +35,9 @@ public class JpaSnapshotMigrationService {
     @Transactional
     public void migrateIfNeeded() {
         if (migrations.existsById(MIGRATION_KEY)) return;
-        if (!business.isEmpty() || !flows.isEmpty()) {
+        if (!business.isEmpty()) {
             throw new IllegalStateException(
-                    "JPA tables contain data but the business persistence migration marker is missing");
+                    "JPA business tables contain data but the business persistence migration marker is missing");
         }
 
         Snapshot legacySnapshot = snapshots.read()
@@ -47,9 +47,12 @@ public class JpaSnapshotMigrationService {
         Snapshot source = withRequiredSettings(legacySnapshot, seed);
         business.importSnapshotData(source);
 
-        List<CarFlow> persistedFlows = legacyFlows.findAllFlows();
-        List<CarFlow> sourceFlows = persistedFlows.isEmpty() ? source.flows() : persistedFlows;
-        int importedFlows = flows.importLegacyFlows(sourceFlows);
+        int importedFlows = 0;
+        if (flows.isEmpty()) {
+            List<CarFlow> persistedFlows = legacyFlows.findAllFlows();
+            List<CarFlow> sourceFlows = persistedFlows.isEmpty() ? source.flows() : persistedFlows;
+            importedFlows = flows.importLegacyFlows(sourceFlows);
+        }
         int importedRecords = source.cars().size() + source.auditLog().size()
                 + source.problemRecords().size() + importedFlows;
         migrations.saveAndFlush(new JpaMigrationEntity(MIGRATION_KEY, OffsetDateTime.now(clock), importedRecords));

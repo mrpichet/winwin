@@ -92,11 +92,15 @@ public final class FlowValidator {
         }
         // Step 3: ตรวจทีละแถว
         Set<String> ids = new HashSet<>();
+        Set<ProblemDuplicateKey> duplicateKeys = new HashSet<>();
         for (int i = 0; i < problems.size(); i++) {
             FlowProblem p = problems.get(i);
             String f = "problems[" + i + "]";
             if (p.id() == null || p.id().isBlank() || p.id().length() > 50 || !ids.add(p.id())) {
                 e.add(new FieldError(f + ".id", "รหัสปัญหาว่าง ยาวเกิน หรือซ้ำ"));
+            }
+            if (!duplicateKeys.add(ProblemDuplicateKey.of(p))) {
+                e.add(new FieldError(f + ".name", "ข้อมูลซ้ำกับรายการเดิมหรือแถวอื่นในไฟล์"));
             }
             required(e, f + ".name", p.name(), "ชื่อปัญหา", MAX_TEXT);
             if (p.category() != null && p.category().length() > MAX_NAME) {
@@ -120,6 +124,15 @@ public final class FlowValidator {
             e.add(new FieldError("problems", "ความถี่รวมต้องมากกว่า 0"));
         }
         return e;
+    }
+
+    private record ProblemDuplicateKey(String name, String category, String description, String projectCode,
+                                       int frequency, BigDecimal weight) {
+        static ProblemDuplicateKey of(FlowProblem problem) {
+            return new ProblemDuplicateKey(problem.name(), problem.category(), problem.description(),
+                    problem.projectCode(), problem.frequency(),
+                    problem.weight() == null ? null : problem.weight().stripTrailingZeros());
+        }
     }
 
     /**

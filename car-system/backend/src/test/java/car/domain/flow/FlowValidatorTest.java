@@ -61,6 +61,14 @@ class FlowValidatorTest {
                 new BigDecimal("1.123456789012345678"))), null, scope, PROJECTS).isEmpty());
         assertTrue(has(FlowValidator.problems(List.of(new FlowProblem("1", "n", "c", "PRJ-A", "PRJ-A", null, 1,
                 new BigDecimal("1.1234567890123456789"))), null, scope, PROJECTS), "problems[0].weight"));
+        List<FlowProblem> differentWeights = List.of(
+                new FlowProblem("1", "same", "c", "PRJ-A", "PRJ-A", "d", 2, new BigDecimal("2")),
+                new FlowProblem("2", "same", "c", "PRJ-A", "PRJ-A", "d", 2, new BigDecimal("3")));
+        assertTrue(FlowValidator.problems(differentWeights, null, scope, PROJECTS).isEmpty());
+        List<FlowProblem> sameWeight = List.of(
+                new FlowProblem("1", "same", "c", "PRJ-A", "PRJ-A", "d", 2, new BigDecimal("2.0")),
+                new FlowProblem("2", "same", "c", "PRJ-A", "PRJ-A", "d", 2, new BigDecimal("2.00")));
+        assertTrue(has(FlowValidator.problems(sameWeight, null, scope, PROJECTS), "problems[1].name"));
     }
 
     @Test

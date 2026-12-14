@@ -20,14 +20,23 @@ export function ProblemExcelImport({
   const [sheets, setSheets] = useState<string[]>([]);
   const [sheetName, setSheetName] = useState('');
   const [rows, setRows] = useState<ProblemImportRow[]>([]);
+  const [selectedRowNumbers, setSelectedRowNumbers] = useState<Set<number>>(new Set());
   const [report, setReport] = useState<ProblemImportReport | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [imported, setImported] = useState(false);
   const [open, setOpen] = useState(false);
 
+  const validRowNumbers = new Set(
+    report?.rows.filter((row) => row.status === 'VALID').map((row) => row.rowNumber) ?? [],
+  );
+  const selectedValidRows = rows.filter((row) =>
+    selectedRowNumbers.has(row.rowNumber) && validRowNumbers.has(row.rowNumber),
+  );
+
   const clearPreview = () => {
     setRows([]);
+    setSelectedRowNumbers(new Set());
     setReport(null);
     setError('');
     setImported(false);
@@ -65,7 +74,7 @@ export function ProblemExcelImport({
     }
   };
 
-  const preview = async () => {
+  const preview = () => {
     if (!workbook || !sheetName) {
       setError('กรุณาเลือก worksheet');
       return;
@@ -81,11 +90,21 @@ export function ProblemExcelImport({
       return;
     }
     setRows(parsed.rows);
+    setSelectedRowNumbers(new Set(parsed.rows.map((row) => row.rowNumber)));
     setReport(null);
+    setError('');
+  };
+
+  const validateSelected = async () => {
+    const selected = rows.filter((row) => selectedRowNumbers.has(row.rowNumber));
+    if (selected.length === 0) {
+      setError('กรุณาเลือกอย่างน้อยหนึ่งแถว');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      setReport(await previewProblemImport(flowId, version, parsed.rows));
+      setReport(await previewProblemImport(flowId, version, selected));
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -94,12 +113,28 @@ export function ProblemExcelImport({
   };
 
   const confirm = async () => {
-    if (!report?.readyToImport || imported) return;
+    if (!report || selectedValidRows.length === 0 || report.globalErrors.length > 0 || imported) return;
     setBusy(true);
     setError('');
     try {
-      const outcome = await confirmProblemImport(flowId, version, rows);
-      setReport(outcome.report);
+      const outcome = await confirmProblemImport(flowId, version, selectedValidRows);
+      setReport((current) => {
+        if (!current) return outcome.report;
+        const updatedRows = new Map(outcome.report.rows.map((row) => [row.rowNumber, row]));
+        const mergedRows = current.rows.map((row) => updatedRows.get(row.rowNumber) ?? row);
+        const globalErrors = [...new Set([...current.globalErrors, ...outcome.report.globalErrors])];
+        return {
+          ...current,
+          totalRows: mergedRows.length,
+          validRows: mergedRows.filter((row) => row.status === 'VALID').length,
+          failedRows: mergedRows.filter((row) => row.status === 'INVALID').length,
+          skippedRows: mergedRows.filter((row) => row.status === 'SKIPPED').length,
+          importedRows: outcome.report.importedRows,
+          readyToImport: outcome.report.readyToImport,
+          globalErrors,
+          rows: mergedRows,
+        };
+      });
       if (outcome.flow) {
         setImported(true);
         onImported(outcome.flow);
@@ -158,78 +193,153 @@ export function ProblemExcelImport({
           )}
           {workbook && (
             <button type="button" className="btn" disabled={busy || !sheetName || imported} onClick={() => {
-              void preview();
+              preview();
             }}>
               Preview
             </button>
           )}
-          <p className="hint">คอลัมน์ ID ใน Excel จะไม่ถูกนำเข้า ระบบ CAR สร้าง ID ใหม่ให้ · Weight รับทศนิยมได้ไม่เกิน 18 ตำแหน่ง</p>
-          {busy && <p role="status" aria-live="polite">{report ? 'กำลังนำเข้าข้อมูล…' : 'กำลังตรวจสอบข้อมูล…'}</p>}
+          <p className="hint">เลือกเฉพาะแถวที่ต้องการนำเข้า แล้วตรวจสอบก่อนยืนยัน · Import ต้องมี Problem Name, Frequency และ Weight; การส่งออกไม่บังคับให้ข้อมูลครบ · คอลัมน์ ID จะถูกสร้างใหม่โดย CAR</p>
+          {busy && <p role="status" aria-live="polite">กำลังตรวจสอบข้อมูล…</p>}
           {error && <p className="banner banner-danger" role="alert">{error}</p>}
+          {rows.length > 0 && (
+            <>
+              <p role="status">
+                เลือก {selectedRowNumbers.size} จาก {rows.length} แถว
+                {report && ` · พร้อมนำเข้า ${String(selectedValidRows.length)} แถว`}
+              </p>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || imported}
+                  onClick={() => {
+                    setSelectedRowNumbers(new Set(rows.map((row) => row.rowNumber)));
+                    setReport(null);
+                    setError('');
+                  }}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || imported || selectedRowNumbers.size === 0}
+                  onClick={() => {
+                    setSelectedRowNumbers(new Set());
+                    setReport(null);
+                    setError('');
+                  }}
+                >
+                  Clear Selection
+                </button>
+              </div>
+              <div className="table-wrap problem-import-preview">
+                <table className="table">
+                  <caption>Preview — เลือกแถวที่จะตรวจสอบและนำเข้า</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">เลือก</th>
+                      <th scope="col">Excel row</th>
+                      <th scope="col">Problem Name</th>
+                      <th scope="col">Category</th>
+                      <th scope="col">Description</th>
+                      <th scope="col">Frequency</th>
+                      <th scope="col">Weight</th>
+                      <th scope="col">Project ID</th>
+                      <th scope="col">ผลตรวจสอบ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => {
+                      const result = report?.rows.find((item) => item.rowNumber === row.rowNumber);
+                      return (
+                        <tr key={row.rowNumber}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`เลือกแถว Excel ${String(row.rowNumber)}`}
+                              checked={selectedRowNumbers.has(row.rowNumber)}
+                              disabled={busy || imported}
+                              onChange={(event) => {
+                                setSelectedRowNumbers((selected) => {
+                                  const next = new Set(selected);
+                                  if (event.target.checked) next.add(row.rowNumber);
+                                  else next.delete(row.rowNumber);
+                                  return next;
+                                });
+                                setReport(null);
+                                setError('');
+                              }}
+                            />
+                          </td>
+                          <td>{row.rowNumber}</td>
+                          <td>{row.problemName}</td>
+                          <td>{row.category}</td>
+                          <td>{row.description}</td>
+                          <td>{row.frequency}</td>
+                          <td>{row.weight}</td>
+                          <td>{row.projectId}</td>
+                          <td>
+                            {result?.status === 'INVALID' && (
+                              <ul className="problem-import-errors" role="alert">
+                                {result.issues.map((issue) => (
+                                  <li key={`${issue.field}-${issue.message}`}>
+                                    {issue.field}: {issue.message}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {result?.status === 'VALID' && 'ผ่านการตรวจสอบ'}
+                            {result?.status === 'SKIPPED' && 'แถวว่าง'}
+                            {result?.status === 'IMPORTED' && 'นำเข้าแล้ว'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || imported || selectedRowNumbers.size === 0}
+                onClick={() => { void validateSelected(); }}
+              >
+                Validate selected rows
+              </button>
+            </>
+          )}
           {report && (
             <section aria-label="ผลการตรวจสอบ Excel">
-          <p role="status">
-            {imported
-              ? `นำเข้าสำเร็จ ${report.importedRows} แถว · ล้มเหลว ${report.failedRows} แถว`
-              : `ข้อมูล ${report.totalRows} แถว · พร้อมนำเข้า ${report.validRows} · ผิดพลาด ${report.failedRows} · แถวว่าง ${report.skippedRows}`}
-          </p>
-          {report.globalErrors.length > 0 && (
-            <ul className="banner banner-danger" role="alert">
-              {report.globalErrors.map((message) => <li key={message}>{message}</li>)}
-            </ul>
-          )}
-          {report.rows.some((row) => row.status === 'INVALID') && (
-            <ul className="problem-import-errors" role="alert">
-              {report.rows.filter((row) => row.status === 'INVALID').flatMap((row) =>
-                row.issues.map((issue) => (
-                  <li key={`${row.rowNumber}-${issue.field}-${issue.message}`}>
-                    แถวที่ {row.rowNumber} ({issue.field}): {issue.message}
-                  </li>
-                )),
+              <p role="status">
+                {imported
+                  ? `นำเข้าสำเร็จ ${report.importedRows} แถว · ล้มเหลว ${report.failedRows} แถว`
+                  : `ข้อมูลที่เลือก ${report.totalRows} แถว · พร้อมนำเข้า ${report.validRows} · ผิดพลาด ${report.failedRows} · แถวว่าง ${report.skippedRows}`}
+              </p>
+              {report.globalErrors.length > 0 && (
+                <ul className="banner banner-danger" role="alert">
+                  {report.globalErrors.map((message) => <li key={message}>{message}</li>)}
+                </ul>
               )}
-            </ul>
-          )}
-          {rows.length > 0 && (
-            <div className="table-wrap problem-import-preview">
-              <table className="table">
-                <caption>Preview — ID จะถูกสร้างโดย CAR</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Excel row</th>
-                    <th scope="col">Problem Name</th>
-                    <th scope="col">Category</th>
-                    <th scope="col">Description</th>
-                    <th scope="col">Frequency</th>
-                    <th scope="col">Weight</th>
-                    <th scope="col">Project ID</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.rowNumber}>
-                      <td>{row.rowNumber}</td>
-                      <td>{row.problemName}</td>
-                      <td>{row.category}</td>
-                      <td>{row.description}</td>
-                      <td>{row.frequency}</td>
-                      <td>{row.weight}</td>
-                      <td>{row.projectId}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy || !report.readyToImport || imported}
-            onClick={() => {
-              void confirm();
-            }}
-          >
-            {imported ? 'นำเข้าแล้ว' : 'ยืนยันนำเข้า'}
-          </button>
+              {report.rows.some((row) => row.status === 'INVALID') && (
+                <ul className="problem-import-errors" role="alert">
+                  {report.rows.filter((row) => row.status === 'INVALID').flatMap((row) =>
+                    row.issues.map((issue) => (
+                      <li key={`${row.rowNumber}-${issue.field}-${issue.message}`}>
+                        แถวที่ {row.rowNumber} ({issue.field}): {issue.message}
+                      </li>
+                    )),
+                  )}
+                </ul>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy || selectedValidRows.length === 0 || report.globalErrors.length > 0 || imported}
+                onClick={() => { void confirm(); }}
+              >
+                {imported ? 'นำเข้าแล้ว' : 'ยืนยันนำเข้า'}
+              </button>
             </section>
           )}
         </div>

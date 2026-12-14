@@ -12,15 +12,26 @@ const { confirmProblemImport, previewProblemImport, loadProblemWorkbook, parsePr
 vi.mock('../../../api/flowApi', () => ({ confirmProblemImport, previewProblemImport }));
 vi.mock('../problemExcel', () => ({ loadProblemWorkbook, parseProblemWorksheet }));
 
-const rows = [{
-  rowNumber: 2,
-  problemName: 'Broken build',
-  category: 'Quality',
-  description: 'Build fails',
-  frequency: '3',
-  weight: '1.234567890123456789',
-  projectId: 'PRJ-A',
-}];
+const rows = [
+  {
+    rowNumber: 2,
+    problemName: 'Broken build',
+    category: 'Quality',
+    description: 'Build fails',
+    frequency: '3',
+    weight: '1.234567890123456789',
+    projectId: 'PRJ-A',
+  },
+  {
+    rowNumber: 3,
+    problemName: 'Label defect',
+    category: 'Quality',
+    description: 'Wrong label',
+    frequency: '1',
+    weight: '2',
+    projectId: 'PRJ-A',
+  },
+];
 const validReport = {
   totalRows: 1,
   validRows: 1,
@@ -56,11 +67,15 @@ describe('ProblemExcelImport', () => {
     });
     await screen.findByRole('button', { name: 'Preview' });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    await screen.findByText(/พร้อมนำเข้า 1/);
+    await screen.findByRole('checkbox', { name: 'เลือกแถว Excel 3' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'เลือกแถว Excel 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Validate selected rows' }));
+    await screen.findByText(/ข้อมูลที่เลือก 1 แถว · พร้อมนำเข้า 1/);
     fireEvent.click(screen.getByRole('button', { name: 'ยืนยันนำเข้า' }));
 
     await screen.findByText(/นำเข้าสำเร็จ 1 แถว/);
-    expect(confirmProblemImport).toHaveBeenCalledWith('flow-1', 4, rows);
+    expect(previewProblemImport).toHaveBeenCalledWith('flow-1', 4, [rows[0]]);
+    expect(confirmProblemImport).toHaveBeenCalledWith('flow-1', 4, [rows[0]]);
     expect(onImported).toHaveBeenCalledWith(importedFlow);
   });
 
@@ -79,10 +94,71 @@ describe('ProblemExcelImport', () => {
     });
     await screen.findByRole('button', { name: 'Preview' });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Validate selected rows' }));
 
     expect(await screen.findByText(/แถวที่ 2 \(weight\)/)).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'ยืนยันนำเข้า' }).disabled).toBe(true);
     expect(confirmProblemImport).not.toHaveBeenCalled();
+  });
+
+  it('imports only selected valid rows and keeps invalid rows visible with their errors', async () => {
+    previewProblemImport.mockResolvedValue({
+      ...validReport,
+      totalRows: 2,
+      failedRows: 1,
+      readyToImport: false,
+      rows: [
+        { rowNumber: 2, status: 'VALID', issues: [] },
+        { rowNumber: 3, status: 'INVALID', issues: [{ field: 'weight', message: 'น้ำหนักต้องเป็นตัวเลข' }] },
+      ],
+    });
+    const importedFlow = { id: 'flow-1' };
+    confirmProblemImport.mockResolvedValue({
+      report: {
+        ...validReport,
+        validRows: 0,
+        importedRows: 1,
+        readyToImport: false,
+        rows: [{ rowNumber: 2, status: 'IMPORTED', issues: [] }],
+      },
+      flow: importedFlow,
+    });
+    const onImported = vi.fn();
+    render(<ProblemExcelImport flowId="flow-1" version={4} onImported={onImported} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import Excel' }));
+    fireEvent.change(screen.getByLabelText('เลือกไฟล์ Excel'), {
+      target: { files: [new File(['xlsx'], 'problems.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Validate selected rows' }));
+
+    expect(await screen.findByText(/weight: น้ำหนักต้องเป็นตัวเลข/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'ยืนยันนำเข้า' }).disabled).toBe(false);
+    expect(screen.getByText(/พร้อมนำเข้า 1 แถว/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันนำเข้า' }));
+
+    await screen.findByText(/นำเข้าสำเร็จ 1 แถว/);
+    expect(confirmProblemImport).toHaveBeenCalledWith('flow-1', 4, [rows[0]]);
+    expect(await screen.findByText(/weight: น้ำหนักต้องเป็นตัวเลข/)).toBeTruthy();
+    expect(onImported).toHaveBeenCalledWith(importedFlow);
+  });
+
+  it('provides Select All and Clear Selection controls', async () => {
+    render(<ProblemExcelImport flowId="flow-1" version={4} onImported={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import Excel' }));
+    fireEvent.change(screen.getByLabelText('เลือกไฟล์ Excel'), {
+      target: { files: [new File(['xlsx'], 'problems.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Selection' }));
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'เลือกแถว Excel 2' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'เลือกแถว Excel 3' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Validate selected rows' }).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select All' }));
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'เลือกแถว Excel 2' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'เลือกแถว Excel 3' }).checked).toBe(true);
   });
 
   it('lets the user choose a worksheet before previewing it', async () => {
@@ -100,8 +176,23 @@ describe('ProblemExcelImport', () => {
     fireEvent.change(await screen.findByLabelText('เลือก worksheet'), { target: { value: 'Problems' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
-    await screen.findByText(/พร้อมนำเข้า 1/);
     expect(parseProblemWorksheet).toHaveBeenCalledWith(worksheetData);
+    fireEvent.click(await screen.findByRole('button', { name: 'Validate selected rows' }));
+    await screen.findByText(/ข้อมูลที่เลือก 1 แถว · พร้อมนำเข้า 1/);
     expect(previewProblemImport).toHaveBeenCalledWith('flow-1', 4, rows);
+  });
+
+  it('does not send an empty selection for validation', async () => {
+    render(<ProblemExcelImport flowId="flow-1" version={4} onImported={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import Excel' }));
+    fireEvent.change(screen.getByLabelText('เลือกไฟล์ Excel'), {
+      target: { files: [new File(['xlsx'], 'problems.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'เลือกแถว Excel 2' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'เลือกแถว Excel 3' }));
+
+    expect(screen.getByRole('button', { name: 'Validate selected rows' }).hasAttribute('disabled')).toBe(true);
+    expect(previewProblemImport).not.toHaveBeenCalled();
   });
 });

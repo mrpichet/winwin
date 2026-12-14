@@ -171,6 +171,7 @@ export function FlowDetailPage() {
   const error = useErrorText(state.error);
   const flow = state.data;
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const [exportBusy, setExportBusy] = useState(false);
   const requested = Number(params.get('step'));
   const maxStep = flow ? Math.min(9, flow.completedStep + 1) : 1;
   const step = flow ? (requested >= 1 && requested <= maxStep ? requested : maxStep) : 1;
@@ -185,6 +186,18 @@ export function FlowDetailPage() {
   }, [shownStep]);
   const go = (n: number) => {
     setParams({ step: String(n) });
+  };
+  const exportWorkbook = async () => {
+    if (!flow || exportBusy) return;
+    setExportBusy(true);
+    try {
+      const { downloadFlowWorkbook } = await import('./flowExcel');
+      downloadFlowWorkbook(flow);
+    } catch (reason) {
+      toast.show(`ส่งออก Excel ไม่สำเร็จ: ${errorMessage(reason)}`, 'error');
+    } finally {
+      setExportBusy(false);
+    }
   };
   // Step 3: สถานะโหลด
   if (state.loading && !flow) return <Skeleton rows={8} />;
@@ -216,9 +229,14 @@ export function FlowDetailPage() {
         <h1 ref={headingRef} tabIndex={-1} data-testid="flow-heading">
           {flow.code} · {flow.title}
         </h1>
-        <button type="button" className="btn" onClick={state.reload}>
-          โหลดข้อมูลล่าสุด
-        </button>
+        <div className="button-row">
+          <button type="button" className="btn" disabled={exportBusy} onClick={() => { void exportWorkbook(); }}>
+            {exportBusy ? 'กำลังส่งออก…' : 'Export Excel'}
+          </button>
+          <button type="button" className="btn" onClick={state.reload}>
+            โหลดข้อมูลล่าสุด
+          </button>
+        </div>
       </div>
       <p className="muted" data-testid="flow-meta">
         {LEVEL_LABEL[flow.level]} ·{' '}

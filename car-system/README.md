@@ -150,7 +150,7 @@ cd car-system
 
 - ไฟล์ข้อมูลมี `schemaVersion` และ migrate อัตโนมัติตอนอ่าน (ไฟล์จาก schema ที่ใหม่กว่าโปรแกรมจะถูกปฏิเสธ ไม่เขียนทับ)
 - วันเวลาใน API เป็น ISO-8601 พร้อม offset หน้าเว็บแสดงตามเวลา Asia/Bangkok และเลือกปี พ.ศ./ค.ศ. ได้ที่หน้าตั้งค่า (ค่าเริ่มต้น พ.ศ.)
-- Import Excel ของ Step 2 รับ `.xlsx` ใน CAR Web หรือส่ง active worksheet จาก Excel Add-in; ทั้งคู่ใช้ API/service เดียวกันและบันทึกผ่าน SQL Server เดิม ดู [สัญญา API และข้อกำหนด deployment](docs/api.md)
+- Import Excel ของ CAR Flow รับ `.xlsx` ใน CAR Web (เลือกแถวก่อนตรวจสอบ/ยืนยัน) หรือส่ง active worksheet จาก Excel Add-in; ส่งออก workbook แยกต่อ CAR พร้อม worksheet ของ Step 2, 4, 6 และ 9 ได้แม้ข้อมูลบางขั้นยังไม่ครบ ดู [สัญญา API และข้อกำหนด deployment](docs/api.md)
 - Add-in production ต้องให้ `CAR_ADDIN_URL` ชี้ไปยัง HTTPS origin เดียวกับ CAR Web และตั้ง reverse proxy ให้ `/api/v1` ไปยัง backend; dev ใช้ `CAR_API_PROXY_TARGET` (ค่าเริ่มต้น `http://localhost:8080`). API ปัจจุบันยังไม่มี authentication จริง; actor selection ไม่ใช่การยืนยันตัวตน.
 
 ## การใช้งานหน้าจอ

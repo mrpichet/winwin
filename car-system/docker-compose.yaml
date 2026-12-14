@@ -51,5 +51,22 @@ services:
     volumes:
       - ./backend/data:/app/data
 
+  excel-add-in:
+    build:
+      context: ./excel-add-in/My Office Add-in
+      args:
+        CAR_ADDIN_URL: "${CAR_ADDIN_URL:-https://localhost:3001/}"
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
+    environment:
+      CAR_ADDIN_HOST: "${CAR_ADDIN_HOST:-localhost}"
+    ports:
+      - "${CAR_ADDIN_PORT:-3001}:443"
+    volumes:
+      - car-excel-addin-certs:/etc/nginx/certs
+
 volumes:
   car-sqlserver-data:
+  car-excel-addin-certs:

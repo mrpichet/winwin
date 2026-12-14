@@ -94,12 +94,20 @@ class ProblemImportServiceTest {
     }
 
     @Test
-    void rejectsDuplicatesWithinImportAndAgainstExistingProblems() {
-        FlowProblem existing = new FlowProblem("old-id", "Same problem", "Category", "PRJ-A", "PRJ-A",
-                "Description", 5, new BigDecimal("2.0"));
-        CarFlow current = detail.flow().toBuilder().problems(List.of(existing)).build();
-        detail = new FlowViews.FlowDetail(current, null, null, true, false);
-        when(flows.get("flow-1")).thenReturn(detail);
+    void allowsMatchingFieldsWhenWeightDiffers() {
+        List<ProblemImportService.Row> rows = List.of(
+                new ProblemImportService.Row(2, "Same problem", "Category", "Description", "5", "2", "PRJ-A"),
+                new ProblemImportService.Row(3, "Same problem", "Category", "Description", "5", "3", "PRJ-A"));
+
+        ProblemImportService.Report report = imports.preview("flow-1", 4, rows);
+
+        assertTrue(report.readyToImport());
+        assertEquals(2, report.validRows());
+        assertEquals(0, report.failedRows());
+    }
+
+    @Test
+    void rejectsNumericallyEqualWeightsForDuplicatesWithinImportAndAgainstExistingProblems() {
         List<ProblemImportService.Row> rows = List.of(
                 new ProblemImportService.Row(2, "Same problem", "Category", "Description", "5", "2", "PRJ-A"),
                 new ProblemImportService.Row(3, "Same problem", "Category", "Description", "5", "2.0", "PRJ-A"));
@@ -107,9 +115,23 @@ class ProblemImportServiceTest {
         ProblemImportService.Report report = imports.preview("flow-1", 4, rows);
 
         assertFalse(report.readyToImport());
-        assertEquals(2, report.failedRows());
-        assertTrue(report.rows().stream().allMatch(row -> row.issues().stream()
-                .anyMatch(issue -> issue.message().contains("ข้อมูลซ้ำ"))));
+        assertEquals(1, report.validRows());
+        assertEquals(1, report.failedRows());
+        assertTrue(report.rows().get(1).issues().stream()
+                .anyMatch(issue -> issue.message().contains("ข้อมูลซ้ำ")));
+
+        FlowProblem existing = new FlowProblem("old-id", "Same problem", "Category", "PRJ-A", "PRJ-A",
+                "Description", 5, new BigDecimal("2.0"));
+        CarFlow current = detail.flow().toBuilder().problems(List.of(existing)).build();
+        detail = new FlowViews.FlowDetail(current, null, null, true, false);
+        when(flows.get("flow-1")).thenReturn(detail);
+        ProblemImportService.Report againstExisting = imports.preview("flow-1", 4,
+                List.of(new ProblemImportService.Row(4, "Same problem", "Category", "Description", "5", "2", "PRJ-A")));
+
+        assertFalse(againstExisting.readyToImport());
+        assertEquals(1, againstExisting.failedRows());
+        assertTrue(againstExisting.rows().getFirst().issues().stream()
+                .anyMatch(issue -> issue.message().contains("ข้อมูลซ้ำ")));
     }
 
     @Test

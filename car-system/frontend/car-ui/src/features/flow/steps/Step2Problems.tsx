@@ -2,10 +2,8 @@ import { useState } from 'react';
 import { saveProblems } from '../../../api/flowApi';
 import type { FlowProblem } from '../../../api/flowTypes';
 import { DraggableColumnTable, type ColumnDef } from '../../../components/DraggableColumnTable';
-import { useAsync } from '../../../lib/hooks';
 import { DEFAULT_COLUMNS, MAX_NAME, MAX_TEXT, validateProblems, type FieldErrors } from '../flowValidation';
-import { listProjects, nextId, StepErrors, StepNav, toNumber, useStepSave, type StepProps } from '../stepKit';
-import { ProblemExcelImport } from './ProblemExcelImport';
+import { nextId, StepErrors, StepNav, toNumber, useStepSave, type StepProps } from '../stepKit';
 
 /** แถวในฟอร์ม (ตัวเลขเก็บเป็นข้อความเพื่อให้ลบค่าได้ระหว่างพิมพ์). */
 interface Row {
@@ -80,10 +78,8 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
   // Step 1: state
   const [rows, setRows] = useState<Row[]>(() => uniqueRows(flow.problems));
   const [order, setOrder] = useState<string[]>(() => (flow.columnOrder.length ? flow.columnOrder : [...DEFAULT_COLUMNS]));
-  const projects = useAsync((s) => listProjects(s), []);
   const { busy, errors, run } = useStepSave();
   const allowed = flow.scope.mode === 'PROJECTS' ? flow.scope.projectCodes : null;
-  const projectOptions = allowed ?? (projects.data ?? []).map((p) => p.code);
   const update = (i: number, patch: Partial<Row>) => {
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   };
@@ -143,13 +139,6 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
     { key: 'weight', header: HEADERS.weight, numeric: true, render: (r, i) => num('weight', i, r) },
   ];
   // Step 3: เพิ่ม/ลบแถว และบันทึก
-  const addRow = () => {
-    const projectCode = projectOptions[0] ?? '';
-    setRows((rs) => [
-      ...rs,
-      { id: nextId('P-NEW-', rs.map((r) => r.id)), name: '', category: '', projectCode, projectId: projectCode, description: '', frequency: '1', weight: '1' },
-    ]);
-  };
   const submit = async () => {
     // Step 1: ข้ามแถวที่ไม่ได้กรอกชื่อปัญหา; แถวที่เริ่มกรอกแล้วต้องผ่าน validation ครบ
     const selected = rows.map((row, index) => ({ problem: toProblem(row), index })).filter(({ problem }) => problem.name.length > 0);
@@ -169,7 +158,7 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
     <section className="flow-step" aria-labelledby="step2-h" data-testid="step2">
       <h2 id="step2-h">ขั้นที่ 2: ตารางปัญหา</h2>
       <p className="hint">
-        ระบบดึงปัญหาในขอบเขตมาให้ {flow.problems.length} รายการ แก้ไข เพิ่ม หรือลบได้ · เว้น Problem name ว่างเพื่อข้ามแถวนั้น · ลากหัวคอลัมน์ (หรือกดปุ่ม ‹ ›) เพื่อสลับลำดับคอลัมน์
+        ระบบดึงปัญหาในขอบเขตมาให้ {flow.problems.length} รายการ แก้ไขหรือลบได้ · เว้น Problem name ว่างเพื่อข้ามแถวนั้น · ลากหัวคอลัมน์ (หรือกดปุ่ม ‹ ›) เพื่อสลับลำดับคอลัมน์
       </p>
       <StepErrors errors={errors} keys={['problems', 'columnOrder', 'step']} />
       {rowErrors.length > 0 && (
@@ -187,15 +176,6 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
         <div className="problem-table-container">
           <div className="problem-table-toolbar">
             <strong>ตารางปัญหา</strong>
-            <ProblemExcelImport
-              flowId={flow.id}
-              version={flow.version}
-              onImported={(saved) => {
-                setRows(uniqueRows(saved.problems));
-                setOrder(saved.columnOrder);
-                onSaved(saved, false);
-              }}
-            />
           </div>
           <DraggableColumnTable
             caption="ตารางปัญหา"
@@ -205,7 +185,7 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
             order={order}
             onOrderChange={setOrder}
             rowKey={(_, i) => String(i)}
-            emptyText="ไม่มีปัญหาในขอบเขตนี้ — กด “เพิ่มปัญหา”"
+            emptyText="ไม่มีปัญหาในขอบเขตนี้"
             rowActions={(r, i) => (
               <button
                 type="button"
@@ -219,11 +199,6 @@ export function Step2Problems({ flow, onSaved, onBack }: StepProps) {
               </button>
             )}
           />
-          <div className="button-row">
-            <button type="button" className="btn" onClick={addRow} data-testid="add-problem">
-              + เพิ่มปัญหา
-            </button>
-          </div>
         </div>
       </fieldset>
       <StepNav step={2} busy={busy} canEdit={flow.canEdit} onBack={onBack} onPrimary={() => void submit()} />

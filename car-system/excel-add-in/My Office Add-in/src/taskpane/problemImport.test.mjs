@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mapWorksheetValues, readActiveWorksheetRows } from './problemImport.ts';
 import {
+  selectedValidProblemImportRows,
+  selectAllProblemImportRows,
+  toggleProblemImportRow,
+} from './problemImportSelection.ts';
+import {
   confirmProblemImport,
   ImportValidationError,
   problemImportRowErrors,
@@ -29,6 +34,39 @@ const report = {
   globalErrors: [],
   rows: [{ rowNumber: 8, status: 'VALID', issues: [] }],
 };
+
+test('selects all rows and supports selecting or deselecting individual rows', () => {
+  const secondRow = { ...rows[0], rowNumber: 9 };
+  const allSelected = selectAllProblemImportRows([...rows, secondRow]);
+  assert.deepEqual([...allSelected], [8, 9]);
+
+  const deselected = toggleProblemImportRow(allSelected, 8, false);
+  assert.deepEqual([...deselected], [9]);
+  const reselected = toggleProblemImportRow(deselected, 8, true);
+  assert.deepEqual([...reselected], [9, 8]);
+  assert.deepEqual([...allSelected], [8, 9]);
+});
+
+test('returns only selected rows with VALID status for confirmation', () => {
+  const invalidRow = { ...rows[0], rowNumber: 9, problemName: 'Invalid row' };
+  const unselectedValidRow = { ...rows[0], rowNumber: 10, problemName: 'Unselected row' };
+  const reportWithInvalidRow = {
+    ...report,
+    totalRows: 3,
+    rows: [
+      { rowNumber: 8, status: 'VALID', issues: [] },
+      { rowNumber: 9, status: 'INVALID', issues: [{ field: 'weight', message: 'Invalid weight' }] },
+      { rowNumber: 10, status: 'VALID', issues: [] },
+    ],
+  };
+  const selected = new Set([8, 9]);
+
+  assert.deepEqual(
+    selectedValidProblemImportRows([rows[0], invalidRow, unselectedValidRow], selected, reportWithInvalidRow),
+    [rows[0]]
+  );
+  assert.deepEqual(selectedValidProblemImportRows(rows, selected, null), []);
+});
 
 test('maps active worksheet values, skips Excel ID, and retains decimal text', () => {
   const parsed = mapWorksheetValues([

@@ -121,12 +121,25 @@ export function validateProblems(problems: FlowProblem[], allowedProjects: strin
   }
   // Step 2: ตรวจทีละแถว
   const ids = new Set<string>();
+  const duplicates = new Set<string>();
   problems.forEach((p, i) => {
     const f = `problems[${String(i)}]`;
     if (!p.id.trim() || p.id.length > 50 || ids.has(p.id)) {
       add(e, `${f}.id`, 'รหัสปัญหาว่าง ยาวเกิน หรือซ้ำ');
     }
     ids.add(p.id);
+    const duplicateKey = JSON.stringify([
+      p.name,
+      p.category,
+      p.description,
+      p.projectCode,
+      p.frequency,
+      normalizedWeight(p.weight),
+    ]);
+    if (duplicates.has(duplicateKey)) {
+      add(e, `${f}.name`, 'ข้อมูลซ้ำกับรายการเดิมหรือแถวอื่นในไฟล์');
+    }
+    duplicates.add(duplicateKey);
     required(e, `${f}.name`, p.name, 'ชื่อปัญหา', MAX_TEXT);
     if (p.category.length > MAX_NAME) {
       add(e, `${f}.category`, `หมวดต้องไม่เกิน ${String(MAX_NAME)} ตัวอักษร`);
@@ -151,6 +164,22 @@ export function validateProblems(problems: FlowProblem[], allowedProjects: strin
     add(e, 'problems', 'ความถี่รวมต้องมากกว่า 0');
   }
   return e;
+}
+
+function normalizedWeight(weight: number | string): string {
+  const text = String(weight).trim();
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text);
+  if (!match || (!match[2] && !match[3])) return text;
+
+  const sign = match[1] === '-' ? '-' : '';
+  let digits = `${match[2]}${match[3] ?? ''}`.replace(/^0+/, '') || '0';
+  let exponent = Number(match[4] ?? 0) - (match[3]?.length ?? 0);
+  if (digits === '0') return '0';
+  while (digits.endsWith('0')) {
+    digits = digits.slice(0, -1);
+    exponent += 1;
+  }
+  return `${sign}${digits}e${String(exponent)}`;
 }
 
 /**
