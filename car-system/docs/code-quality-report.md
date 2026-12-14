@@ -77,7 +77,7 @@
 ## สิ่งที่ยังไม่ได้ทำ
 
 - ทดสอบ LLM กับ Claude API จริง (ต้องมี API key และความยินยอมขององค์กร)
-- ตรวจช่องโหว่ของ dependency ฝั่ง Maven ด้วยเครื่องมือภายนอก (เครือข่ายของ environment บล็อก) — ฝั่ง frontend `npm audit --omit=dev` = 0 รายการ; `npm audit` รวม dev พบ `cross-spawn` (critical, dev-only ผ่าน eslint) ซึ่งตกลงไว้ว่าจะอัปเดตหลัง 14 ธ.ค. 2569 เมื่อเวอร์ชันแก้ครบ 2 สัปดาห์
+- ตรวจช่องโหว่ของ dependency ฝั่ง Maven ด้วยเครื่องมือภายนอก (เครือข่ายของ environment บล็อก) — ฝั่ง frontend `npm audit --omit=dev` = 0 รายการ; `cross-spawn` แก้แล้ว (override เป็น 7.1.2 เมื่อ 14 ธ.ค. 2569); `npm audit` รวม dev เหลือ `minimatch` ระดับ low (dev-only) รออัปเดตตามกติกา 2 สัปดาห์
 - อัปเกรด Spring Boot 4.2.0 / 4.1.3: ออกเมื่อ 19 พ.ย. 2569 ยังไม่ครบ 2 สัปดาห์ตามกติกา จึงคงที่ 4.1.2 (ใช้ได้ตั้งแต่หลัง 3 ธ.ค. 2569 17:56 UTC)
 - รวม workflow CAR เดิมกับ CAR Flow (ดูการตัดสินใจข้อ 1)
 - MCP server (ตามแนวทางใน architecture.md)

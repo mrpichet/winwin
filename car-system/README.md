@@ -201,12 +201,13 @@ E2E ต้อง build JAR ก่อน (`./scripts/build`) แล้ว Playwri
 - **เวอร์ชัน 2 ไม่เพิ่ม dependency ใหม่**: ไลบรารีที่แนะนำในข้อกำหนด (TanStack Table, dnd-kit, Recharts, React Hook Form + Zod, Anthropic Java SDK) ไม่ได้ใช้ — ตารางลากคอลัมน์ใช้ HTML5 drag-and-drop + ปุ่มแป้นพิมพ์, กราฟใช้ SVG เดิม, validation เป็นฟังก์ชัน pure ที่ทดสอบได้, LLM เรียกด้วย JDK `HttpClient` (เลือกโดยผู้ดูแลโปรเจกต์)
 - dependency ที่ขอเพิ่มและได้รับอนุมัติ (devDependency เท่านั้น): jsdom, @types/react, @types/react-dom, typescript-eslint, @eslint/js, @testing-library/dom — ไม่ได้ใช้ jest-dom, user-event, @vitejs/plugin-react, eslint-plugin-react-hooks (ไม่ได้รับอนุมัติ)
 
-### ผลตรวจ (1 ธ.ค. 2569)
+### ผลตรวจ (14 ธ.ค. 2569)
 
 | การตรวจ | ผล |
 |---|---|
 | `npm audit --omit=dev` (สิ่งที่อยู่ในหน้าเว็บจริง) | **0 ช่องโหว่** |
-| `npm audit` (รวม dev) | **1 รายการ ระดับ critical:** `cross-spawn` 7.0.6 ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)) มาทางอ้อมจาก eslint ใช้ตอนพัฒนาเท่านั้น กระทบเฉพาะการเรียก batch file บน Windows ไม่อยู่ใน JAR หรือหน้าเว็บ — เวอร์ชันที่แก้แล้ว (7.1.x) ออกเมื่อ 28–29 พ.ย. 2569 ยังไม่ครบ 2 สัปดาห์ จึงยังไม่อัปเดต (รอผู้ดูแลตัดสินใจ; อัปเดตได้ตามกติกาหลัง 13 ธ.ค. 2569) |
+| `npm audit` (รวม dev) | **1 รายการ ระดับ low:** `minimatch` 11.0.9 ([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)) มาทางอ้อมจาก eslint/typescript-eslint ใช้ตอนพัฒนาเท่านั้น — เวอร์ชันที่แก้ (11.0.10) ออก 30 พ.ย. 2569 19:39 UTC ยังไม่ครบ 2 สัปดาห์ ณ วันตรวจ อัปเดตได้ตามกติกาตั้งแต่ 15 ธ.ค. 2569 |
+| `cross-spawn` (เดิม critical, [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)) | **แก้แล้ว** ด้วย `overrides` → 7.1.2 (ออก 29 พ.ย. 2569, ติดตั้งด้วย `npm install --before=2026-11-30`) |
 | ตรวจช่องโหว่ dependency ของ Maven | **ยังไม่ได้ตรวจกับฐานข้อมูลช่องโหว่** — เครื่องที่ใช้พัฒนาเชื่อมต่อ OSV, OSS Index และ NVD ไม่ได้ (ถูกปิดโดย network policy) และไม่ได้เพิ่ม plugin ตรวจช่องโหว่ใน `pom.xml` เพราะต้องขออนุมัติ dependency ก่อน — ที่ตรวจแล้วคือรายการ dependency ทั้งหมดผ่าน `./mvnw dependency:list` (102 artifact รวม test) และทุกเวอร์ชันมาจาก BOM ของ Spring Boot 4.1.2 |
 
 วิธีตรวจ Maven เองบนเครื่องที่เชื่อมต่ออินเทอร์เน็ตได้ (ไม่ต้องแก้ `pom.xml`):
