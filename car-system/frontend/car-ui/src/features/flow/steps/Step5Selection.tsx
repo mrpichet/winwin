@@ -1,63 +1,200 @@
-import { useState } from 'react';
+import { useMemo, useState, type DragEvent } from 'react';
 import { saveSelection } from '../../../api/flowApi';
+import type { CategoryScore } from '../../../api/flowTypes';
 import { formatNumber } from '../../../lib/format';
+import { getTechniqueOption, type AnalysisTechnique } from '../analysisTechniques';
 import { validateSelection } from '../flowValidation';
 import { StepErrors, StepNav, useStepSave, type StepProps } from '../stepKit';
+import {
+  loadFmeaScores,
+  loadPickAssignments,
+  loadPrimaryTechnique,
+  type PickQuadrant,
+} from './step4/step4Storage';
+
+const QUADRANT_PRIORITY: Record<PickQuadrant, number> = {
+  IMPLEMENT: 0,
+  CHALLENGE: 1,
+  POSSIBLE: 2,
+  KILL: 3,
+};
+
+const QUADRANT_LABEL: Record<PickQuadrant, string> = {
+  IMPLEMENT: 'Implement',
+  CHALLENGE: 'Challenge',
+  POSSIBLE: 'Possible',
+  KILL: 'Kill',
+};
+
+export interface Step5SelectionProps extends StepProps {
+  primaryTechnique?: AnalysisTechnique | null;
+}
 
 /**
- * ขั้นที่ 5: เลือกปัญหาที่จะแก้ — ตามผลวิเคราะห์ หรือเลือกหมวดอื่นพร้อมเหตุผล (บังคับ).
- * @param props ข้อมูลขั้น
+ * จัดลำดับหมวดปัญหาตามเทคนิคหลักที่ผู้ใช้เลือกมาจากขั้นที่ 4.
+ */
+function rankScoresByTechnique(
+  flowId: string,
+  scores: readonly CategoryScore[],
+  technique: AnalysisTechnique | null,
+): { ranked: CategoryScore[]; metricLabel: string; metricValue: (s: CategoryScore) => string } {
+  if (technique === 'HISTOGRAM') {
+    const ranked = [...scores].sort((a, b) => b.frequency - a.frequency || b.score - a.score);
+    return { ranked, metricLabel: 'ความถี่ (Histogram)', metricValue: (s) => String(s.frequency) };
+  }
+  if (technique === 'FMEA') {
+    const fmea = loadFmeaScores(flowId);
+    const rpnOf = (id: string) => {
+      const e = fmea[id];
+      return e && e.severity !== null && e.occurrence !== null && e.detection !== null
+        ? e.severity * e.occurrence * e.detection
+        : null;
+    };
+    const ranked = [...scores].sort((a, b) => (rpnOf(b.groupId) ?? -1) - (rpnOf(a.groupId) ?? -1) || b.score - a.score);
+    return {
+      ranked,
+      metricLabel: 'RPN (FMEA)',
+      metricValue: (s) => {
+        const rpn = rpnOf(s.groupId);
+        return rpn !== null ? String(rpn) : '—';
+      },
+    };
+  }
+  if (technique === 'PICK_CHART') {
+    const picks = loadPickAssignments(flowId);
+    const rankOf = (id: string) => {
+      const q = picks[id];
+      return q ? QUADRANT_PRIORITY[q] : 4;
+    };
+    const ranked = [...scores].sort((a, b) => rankOf(a.groupId) - rankOf(b.groupId) || b.score - a.score);
+    return {
+      ranked,
+      metricLabel: 'Pick Quadrant',
+      metricValue: (s) => {
+        const q = picks[s.groupId];
+        return q ? QUADRANT_LABEL[q] : 'ยังไม่จัดวาง';
+      },
+    };
+  }
+  const ranked = [...scores].sort((a, b) => b.score - a.score);
+  return { ranked, metricLabel: 'Score (Pareto)', metricValue: (s) => formatNumber(s.score) };
+}
+
+/**
+ * ขั้นที่ 5: เลือกปัญหาที่จะแก้ — รับผลลัพธ์จากเทคนิคหลักในขั้นที่ 4, ลากวางเพื่อจัดลำดับ (Drag & Drop) และลบรายการได้.
+ * @param props ข้อมูลขั้นและเทคนิคหลักที่เลือกในขั้นที่ 4
  * @returns JSX
  */
-export function Step5Selection({ flow, onSaved, onBack }: StepProps) {
-  // Step 1: state (เริ่มจากที่เลือกไว้ หรือหมวดที่ระบบแนะนำ)
-  const recommended = flow.analysis?.recommendedGroupId ?? null;
+export function Step5Selection({ flow, primaryTechnique: propPrimary, onSaved, onBack }: Step5SelectionProps) {
+  const activeTechnique = propPrimary !== undefined ? propPrimary : loadPrimaryTechnique(flow.id);
+  const rawScores = flow.analysis?.scores ?? [];
+  const { ranked: scores, metricLabel, metricValue } = useMemo(
+    () => rankScoresByTechnique(flow.id, rawScores, activeTechnique),
+    [flow.id, rawScores, activeTechnique],
+  );
+
+  const firstRanked = scores[0];
+  const recommended = flow.analysis?.recommendedGroupId ?? firstRanked?.groupId ?? null;
   const savedGroupIds = flow.selection?.groupIds ?? [];
   const initialGroupIds = savedGroupIds.length > 0
     ? savedGroupIds
     : flow.selection?.groupId
       ? [flow.selection.groupId]
-      : recommended
-        ? [recommended]
-        : [];
+      : firstRanked
+        ? [firstRanked.groupId]
+        : recommended
+          ? [recommended]
+          : [];
+
   const [groupIds, setGroupIds] = useState<string[]>(initialGroupIds);
   const [reason, setReason] = useState<string>(flow.selection?.reason ?? '');
+  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const { busy, errors, run } = useStepSave();
-  const scores = flow.analysis?.scores ?? [];
+
   const differs = !(groupIds.length === 1 && groupIds[0] === recommended);
+
   const toggle = (id: string, checked: boolean) => {
-    setGroupIds((current) => checked ? [...current, id] : current.filter((value) => value !== id));
+    setGroupIds((current) => (checked ? [...current, id] : current.filter((value) => value !== id)));
   };
-  const move = (index: number, delta: number) => {
+
+  const removeFromPriority = (id: string) => {
+    setGroupIds((current) => current.filter((value) => value !== id));
+  };
+
+  const reorder = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
     setGroupIds((current) => {
-      const target = index + delta;
-      if (target < 0 || target >= current.length) return current;
+      if (fromIndex >= current.length || toIndex >= current.length) return current;
       const next = [...current];
-      const [item] = next.splice(index, 1);
-      if (item !== undefined) next.splice(target, 0, item);
+      const [moved] = next.splice(fromIndex, 1);
+      if (moved !== undefined) next.splice(toIndex, 0, moved);
       return next;
     });
   };
-  // Step 2: บันทึก
+
+  const handleDragStart = (event: DragEvent<HTMLTableRowElement>, index: number) => {
+    if (!flow.canEdit) return;
+    event.dataTransfer.setData('text/plain', String(index));
+    event.dataTransfer.effectAllowed = 'move';
+    setDraggingIndex(index);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLTableRowElement>, index: number) => {
+    if (!flow.canEdit) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    if (dragOverIndex !== index) setDragOverIndex(index);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLTableRowElement>, targetIndex: number) => {
+    if (!flow.canEdit) return;
+    event.preventDefault();
+    const raw = event.dataTransfer.getData('text/plain');
+    const fromIndex = raw !== '' ? Number(raw) : draggingIndex;
+    setDraggingIndex(null);
+    setDragOverIndex(null);
+    if (fromIndex !== null && Number.isInteger(fromIndex)) {
+      reorder(fromIndex, targetIndex);
+    }
+  };
+
+  const handleDragEnd = () => {
+    setDraggingIndex(null);
+    setDragOverIndex(null);
+  };
+
   const submit = async () => {
     const r = differs ? reason.trim() : '';
-    const saved = await run(validateSelection(groupIds, r, recommended), () => saveSelection(flow.id, flow.version, groupIds, r || null));
+    const saved = await run(validateSelection(groupIds, r, recommended), () =>
+      saveSelection(flow.id, flow.version, groupIds, r || null),
+    );
     if (saved) onSaved(saved, true);
   };
-  // Step 3: render
+
   return (
     <section className="flow-step" aria-labelledby="step5-h" data-testid="step5">
       <h2 id="step5-h">ขั้นที่ 5: เลือกปัญหาที่จะแก้</h2>
+
+      {activeTechnique && (
+        <p className="banner" data-testid="step5-primary-technique">
+          <strong>ผลลัพธ์ที่ใช้จากขั้นที่ 4: </strong>
+          {getTechniqueOption(activeTechnique).label} ({getTechniqueOption(activeTechnique).description})
+        </p>
+      )}
+
       {flow.analysis?.recommendationReason && (
         <p className="banner">
           <strong>ผลวิเคราะห์แนะนำ: </strong>
           {flow.analysis.recommendationReason}
         </p>
       )}
+
       <StepErrors errors={errors} keys={['step']} />
+
       <fieldset disabled={!flow.canEdit} className="stack">
         <fieldset className="stack" aria-describedby={errors.groupIds || errors.groupId ? 'sel-err' : undefined}>
-          <legend>เลือกหมวดปัญหาที่จะแก้ (เรียงตาม Score, เลือกได้หลายหมวด)</legend>
+          <legend>เลือกหมวดปัญหาที่จะแก้ (เรียงตามผลลัพธ์ที่เลือกในขั้นที่ 4)</legend>
           <div className="table-wrap">
             <table className="table table-compact selection-table" data-testid="selection-table">
               <caption className="visually-hidden">เลือกหมวดปัญหาที่จะแก้</caption>
@@ -65,9 +202,9 @@ export function Step5Selection({ flow, onSaved, onBack }: StepProps) {
                 <tr>
                   <th scope="col">เลือก</th>
                   <th scope="col">หมวดปัญหา</th>
-                  <th scope="col">ความถี่</th>
-                  <th scope="col">น้ำหนัก</th>
-                  <th scope="col">Score</th>
+                  <th scope="col" className="num">ความถี่</th>
+                  <th scope="col" className="num">น้ำหนัก</th>
+                  <th scope="col" className="num">{metricLabel}</th>
                   <th scope="col">ผลวิเคราะห์</th>
                 </tr>
               </thead>
@@ -88,36 +225,81 @@ export function Step5Selection({ flow, onSaved, onBack }: StepProps) {
                     <td><strong>{s.name}</strong></td>
                     <td className="num">{s.frequency}</td>
                     <td className="num">{formatNumber(s.weight)}</td>
-                    <td className="num">{formatNumber(s.score)}</td>
+                    <td className="num">{metricValue(s)}</td>
                     <td>{s.groupId === recommended ? <span className="badge badge-success">แนะนำ</span> : '—'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+
           {groupIds.length > 0 && (
             <div className="selection-order" aria-label="ลำดับการแก้ไข">
-              <strong>ลำดับการแก้ไข</strong>
+              <div className="section-head">
+                <strong>ลำดับการแก้ไข (ลากวางเพื่อสลับลำดับ)</strong>
+              </div>
               <div className="table-wrap">
                 <table className="table table-compact selection-order-table" data-testid="selection-order-table">
                   <caption className="visually-hidden">ลำดับการแก้ไขหมวดปัญหา</caption>
                   <thead>
                     <tr>
-                      <th scope="col">ลำดับ</th>
+                      <th scope="col" className="drag-col"><span className="visually-hidden">ลาก</span></th>
+                      <th scope="col" className="num">ลำดับ</th>
                       <th scope="col">หมวดปัญหา</th>
-                      <th scope="col">ปรับลำดับ</th>
+                      <th scope="col" className="flow-action-cell">ลบ</th>
                     </tr>
                   </thead>
                   <tbody>
                     {groupIds.map((id, index) => {
                       const selected = scores.find((score) => score.groupId === id);
+                      const label = selected?.name ?? id;
+                      const isDragging = draggingIndex === index;
+                      const isDragOver = dragOverIndex === index && draggingIndex !== index;
                       return (
-                        <tr key={id}>
-                          <td className="num"><strong>{index + 1}</strong></td>
-                          <td>{selected?.name ?? id}</td>
-                          <td>
-                            <button type="button" className="btn btn-link" aria-label={`เลื่อน ${selected?.name ?? id} ขึ้น`} disabled={index === 0} onClick={() => { move(index, -1); }}>ขึ้น</button>
-                            <button type="button" className="btn btn-link" aria-label={`เลื่อน ${selected?.name ?? id} ลง`} disabled={index === groupIds.length - 1} onClick={() => { move(index, 1); }}>ลง</button>
+                        <tr
+                          key={id}
+                          draggable={flow.canEdit}
+                          className={`priority-row${isDragging ? ' priority-row-dragging' : ''}${isDragOver ? ' priority-row-over' : ''}`}
+                          data-testid={`priority-row-${id}`}
+                          onDragStart={(e) => { handleDragStart(e, index); }}
+                          onDragOver={(e) => { handleDragOver(e, index); }}
+                          onDrop={(e) => { handleDrop(e, index); }}
+                          onDragEnd={handleDragEnd}
+                        >
+                          <td className="drag-col">
+                            <span className="priority-drag-handle" aria-hidden="true" title="ลากเพื่อเปลี่ยนลำดับ">
+                              ⋮⋮
+                            </span>
+                          </td>
+                          <td className="num" data-testid={`priority-rank-${id}`}>
+                            <strong>{index + 1}</strong>
+                          </td>
+                          <td>{label}</td>
+                          <td className="flow-action-cell">
+                            <button
+                              type="button"
+                              className="priority-delete-btn"
+                              data-testid={`remove-priority-${id}`}
+                              aria-label={`ลบ ${label} ออกจากลำดับการแก้ไข`}
+                              title="ลบออกจากลำดับการแก้ไข"
+                              onClick={() => {
+                                removeFromPriority(id);
+                              }}
+                            >
+                              <svg
+                                aria-hidden="true"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M3 6h18" />
+                                <path d="M8 6V4h8v2m3 0-1 14H6L5 6" />
+                                <path d="M10 11v5m4-5v5" />
+                              </svg>
+                            </button>
                           </td>
                         </tr>
                       );
@@ -127,12 +309,14 @@ export function Step5Selection({ flow, onSaved, onBack }: StepProps) {
               </div>
             </div>
           )}
+
           {(errors.groupIds || errors.groupId) && (
             <small id="sel-err" className="error-text">
               {errors.groupIds || errors.groupId}
             </small>
           )}
         </fieldset>
+
         {differs && (
           <label className={`field${errors.reason ? ' field-error' : ''}`}>
             <span>
@@ -158,7 +342,8 @@ export function Step5Selection({ flow, onSaved, onBack }: StepProps) {
           </label>
         )}
       </fieldset>
-      <StepNav step={5} busy={busy} canEdit={flow.canEdit} onBack={onBack} onPrimary={() => void submit()} />
+
+      <StepNav step={5} busy={busy} canEdit={flow.canEdit} onBack={onBack} onPrimary={() => { void submit(); }} />
     </section>
   );
 }

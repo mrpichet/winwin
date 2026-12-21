@@ -43,6 +43,12 @@ describe('validateScope (ขั้นที่ 1)', () => {
     expect(validateScope({ ...range, from: '2020-01-01', to: '2026-01-01' }).to).toContain('3 ปี');
     expect(validateScope({ ...range, from: '2026-01-01', to: '2026-03-31' })).toEqual({});
   });
+
+  it('ต้องเลือกเทคนิควิเคราะห์อย่างน้อย 1 เทคนิคและเลือก Process เมื่อตรวจ Step 1', () => {
+    expect(validateScope(SCOPE, [], 'WIP-SE').techniques).toContain('อย่างน้อย 1 เทคนิค');
+    expect(validateScope(SCOPE, ['PICK_CHART', 'PARETO'], null).process).toContain('Process');
+    expect(validateScope(SCOPE, ['PICK_CHART', 'PARETO'], 'WIP-PM')).toEqual({});
+  });
 });
 
 describe('validateProblems (ขั้นที่ 2)', () => {

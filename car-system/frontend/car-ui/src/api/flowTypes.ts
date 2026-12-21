@@ -279,7 +279,7 @@ export interface ScopeInput {
 /** ค่า alpha ที่อนุญาต */
 export const ALPHAS = [0.01, 0.05, 0.1] as const;
 
-/** ชื่อขั้นทั้ง 9 (ตรงกับ FlowStep ฝั่ง backend) */
+/** ชื่อขั้นทั้ง 8 ของ CAR Workflow */
 export const FLOW_STEPS = [
   'ขอบเขตและเทคนิค',
   'ตารางปัญหา',
@@ -287,10 +287,18 @@ export const FLOW_STEPS = [
   'คำนวณและวิเคราะห์',
   'เลือกปัญหาที่จะแก้',
   'วิเคราะห์สาเหตุราก',
-  'ยืนยันสาเหตุ',
   'มาตรการแก้ไข',
   'ตรวจประสิทธิผล',
 ] as const;
+
+/**
+ * แปลง completedStep จาก backend (0–9) เป็นความคืบหน้าฝั่ง UI (0–8 หลังนำขั้นยืนยันสาเหตุออก).
+ */
+export function toUiCompletedStep(backendCompletedStep: number): number {
+  if (backendCompletedStep <= 6) return Math.max(0, backendCompletedStep);
+  if (backendCompletedStep === 7) return 6;
+  return Math.min(8, backendCompletedStep - 1);
+}
 
 /** ป้ายกิ่ง 6M */
 export const FISHBONE_LABEL: Record<FishboneCategory, string> = {

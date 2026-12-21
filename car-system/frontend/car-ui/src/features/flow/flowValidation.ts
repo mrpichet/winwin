@@ -2,6 +2,8 @@
  * ตรวจข้อมูลของแต่ละขั้นฝั่ง UI ก่อนกด "บันทึกและไปขั้นถัดไป" (กติกาเดียวกับ FlowValidator ฝั่ง backend).
  * backend ตรวจซ้ำเสมอ — ฝั่ง UI มีไว้ให้ผู้ใช้เห็นข้อผิดพลาดทันทีและไม่ส่งคำขอที่รู้ว่าไม่ผ่าน.
  */
+import type { AnalysisTechnique } from './analysisTechniques';
+import type { ProcessType } from './step1Metadata';
 import type {
   ConfirmedCause,
   FlowAction,
@@ -81,7 +83,11 @@ function daysBetween(from: string, to: string): number {
  * @param s ค่าในฟอร์ม
  * @returns ข้อผิดพลาด
  */
-export function validateScope(s: ScopeInput): FieldErrors {
+export function validateScope(
+  s: ScopeInput,
+  selectedTechniques?: readonly AnalysisTechnique[],
+  process?: ProcessType | null,
+): FieldErrors {
   const e: FieldErrors = {};
   // Step 1: ชื่อ
   required(e, 'title', s.title, 'ชื่อ CAR', MAX_NAME);
@@ -94,7 +100,7 @@ export function validateScope(s: ScopeInput): FieldErrors {
     }
   } else if (s.mode === 'PROJECTS') {
     if (s.projectCodes.length < 2) {
-      add(e, 'projectCodes', 'Organization CAR แบบเลือกโครงการ ต้องเลือกอย่างน้อย 2 โครงการ');
+      add(e, 'projectCodes', 'Organization CAR ต้องเลือกอย่างน้อย 2 โครงการ');
     }
   } else if (!s.from || !s.to) {
     add(e, 'from', 'กรุณาระบุวันเริ่มและวันสิ้นสุด');
@@ -102,6 +108,14 @@ export function validateScope(s: ScopeInput): FieldErrors {
     add(e, 'to', 'วันสิ้นสุดต้องไม่ก่อนวันเริ่ม');
   } else if (daysBetween(s.from, s.to) > MAX_RANGE_DAYS) {
     add(e, 'to', 'ช่วงวันที่ต้องไม่เกิน 3 ปี');
+  }
+  // Step 3: Process (เมื่อส่งค่าเข้ามาตรวจ)
+  if (process !== undefined && !process) {
+    add(e, 'process', 'กรุณาเลือก Process');
+  }
+  // Step 4: เทคนิควิเคราะห์ (ต้องเลือกอย่างน้อย 1 เทคนิคเมื่อใช้งานแบบ multi-select)
+  if (selectedTechniques !== undefined && selectedTechniques.length === 0) {
+    add(e, 'techniques', 'กรุณาเลือกเทคนิควิเคราะห์อย่างน้อย 1 เทคนิค');
   }
   return e;
 }

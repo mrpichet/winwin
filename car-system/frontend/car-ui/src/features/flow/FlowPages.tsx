@@ -2,15 +2,34 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { deleteFlow, getFlow, listFlows } from '../../api/flowApi';
 import { errorMessage } from '../../api/errors';
-import { FLOW_STEPS, TECHNIQUE_LABEL, type FlowDetail, type FlowListItem } from '../../api/flowTypes';
+import { FLOW_STEPS, toUiCompletedStep, type FlowDetail, type FlowListItem } from '../../api/flowTypes';
 import { useSession } from '../../app/session';
 import { useToast } from '../../app/toast';
-import { FlowStepper } from '../../components/FlowStepper';
+import { WorkflowStepper } from '../../components/WorkflowStepper';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState, ErrorState, Skeleton } from '../../components/States';
-import { formatDateTime } from '../../lib/date';
 import { useAsync, useErrorText } from '../../lib/hooks';
 import { LEVEL_LABEL } from '../../lib/labels';
+import {
+  formatSelectedTechniques,
+  loadSelectedTechniques,
+  type AnalysisTechnique,
+} from './analysisTechniques';
+import { FlowDatabaseTable } from './components/FlowDatabaseTable';
+import {
+  filterFlowsByCategory,
+  FLOW_CATEGORIES,
+  markProductServiceFlow,
+  parseFlowCategory,
+  resolveFlowCategory,
+  unmarkProductServiceFlow,
+  type FlowCategory,
+} from './flowCategories';
+import {
+  loadStep1Metadata,
+  PROBLEM_TYPE_LABEL,
+  type Step1Metadata,
+} from './step1Metadata';
 import type { StepProps } from './stepKit';
 import { Step1Scope } from './steps/Step1Scope';
 import { Step2Problems } from './steps/Step2Problems';
@@ -18,16 +37,17 @@ import { Step3Grouping } from './steps/Step3Grouping';
 import { Step4Calculation } from './steps/Step4Calculation';
 import { Step5Selection } from './steps/Step5Selection';
 import { Step6RootCause } from './steps/Step6RootCause';
-import { Step7Causes } from './steps/Step7Causes';
 import { Step8Actions } from './steps/Step8Actions';
 import { Step9Effectiveness } from './steps/Step9Effectiveness';
+import { loadPrimaryTechnique } from './steps/step4/step4Storage';
 
 /**
- * รายการ CAR Flow (Organization และ Project CAR) ที่ผู้ใช้มีสิทธิ์ดู.
+ * หน้าแสดงรายการ CAR Flow แยกตาม Database (Organization / Project / Product & Service).
+ * @param props หมวดหมู่ของ Database
  * @returns JSX
  */
-export function FlowListPage() {
-  // Step 1: โหลดรายการ (โหลดใหม่เมื่อเปลี่ยนผู้กระทำ เพราะสิทธิ์ต่างกัน)
+export function FlowDatabasePage({ category }: { category: FlowCategory }) {
+  const meta = FLOW_CATEGORIES[category];
   const { actor, yearFormat } = useSession();
   const state = useAsync((s) => listFlows(s), [actor?.id]);
   const error = useErrorText(state.error);
@@ -35,11 +55,15 @@ export function FlowListPage() {
   const [deleting, setDeleting] = useState<FlowListItem | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
+  const items = state.data ? filterFlowsByCategory(state.data, category) : [];
+  const createUrl = `/flows/new?category=${encodeURIComponent(category)}`;
+
   const confirmDelete = async () => {
     if (!deleting || deleteBusy) return;
     setDeleteBusy(true);
     try {
       await deleteFlow(deleting.id, deleting.version);
+      unmarkProductServiceFlow(deleting.id);
       toast.show(`ลบ CAR Flow ${deleting.code} แล้ว`);
       setDeleting(null);
       state.reload();
@@ -49,68 +73,32 @@ export function FlowListPage() {
       setDeleteBusy(false);
     }
   };
-  // Step 2: render
+
   return (
-    <div className="page">
+    <div className="page" data-testid={`flow-db-${category}`}>
       <div className="page-head">
-        <h1>CAR Flow (Organization / Project)</h1>
-        <Link to="/flows/new" className="btn btn-primary" data-testid="new-flow">
-          สร้าง CAR Flow
+        <h1>{meta.title}</h1>
+        <Link to={createUrl} className="btn btn-primary" data-testid="new-flow">
+          + เพิ่ม CAR
         </Link>
       </div>
       {state.loading && !state.data && <Skeleton rows={4} />}
       {error && <ErrorState message={error} onRetry={state.reload} />}
-      {state.data?.length === 0 && <EmptyState title="ยังไม่มี CAR Flow ที่คุณมีสิทธิ์ดู" />}
-      {state.data && state.data.length > 0 && (
-        <div className="table-wrap">
-          <table className="table" data-testid="flow-list">
-            <caption className="visually-hidden">รายการ CAR Flow</caption>
-            <thead>
-              <tr>
-                <th scope="col">รหัส</th>
-                <th scope="col">ชื่อ</th>
-                <th scope="col">ระดับ</th>
-                <th scope="col">ขอบเขต</th>
-                <th scope="col">ความคืบหน้า</th>
-                <th scope="col">แก้ไขล่าสุด</th>
-                <th scope="col" className="flow-action-cell"><span className="visually-hidden">การทำงาน</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.data.map((f) => (
-                <tr key={f.id}>
-                  <td>
-                    <Link to={`/flows/${encodeURIComponent(f.id)}`}>{f.code}</Link>
-                  </td>
-                  <td>{f.title}</td>
-                  <td>{LEVEL_LABEL[f.level]}</td>
-                  <td>{f.scopeLabel}</td>
-                  <td>
-                    <progress max={9} value={f.completedStep} aria-label={`ผ่านแล้ว ${String(f.completedStep)} จาก 9 ขั้น`} /> {f.completedStep}/9
-                  </td>
-                  <td>{formatDateTime(f.updatedAt, yearFormat)}</td>
-                  <td className="flow-action-cell">
-                    {f.canEdit && (
-                      <button
-                        type="button"
-                        className="btn flow-delete-button"
-                        aria-label={`ลบ CAR Flow ${f.code}`}
-                        title={`ลบ ${f.code}`}
-                        onClick={() => { setDeleting(f); }}
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M3 6h18" />
-                          <path d="M8 6V4h8v2m3 0-1 14H6L5 6" />
-                          <path d="M10 11v5m4-5v5" />
-                        </svg>
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {state.data && items.length === 0 && (
+        <EmptyState title={meta.emptyTitle}>
+          <p className="muted">{meta.emptyHint}</p>
+          <Link to={createUrl} className="btn btn-primary" data-testid="empty-new-flow">
+            + เพิ่ม CAR
+          </Link>
+        </EmptyState>
+      )}
+      {state.data && items.length > 0 && (
+        <FlowDatabaseTable
+          items={items}
+          caption={`รายการ ${meta.title}`}
+          yearFormat={yearFormat}
+          onRequestDelete={setDeleting}
+        />
       )}
       <ConfirmDialog
         open={deleting !== null}
@@ -128,27 +116,41 @@ export function FlowListPage() {
 }
 
 /**
- * หน้าสร้าง CAR Flow (ขั้นที่ 1) — สร้างเสร็จแล้วไปขั้นที่ 2.
+ * Alias เดิมสำหรับความเข้ากันได้ย้อนหลัง (ชี้ไปที่ CAR Organization Database).
+ */
+export function FlowListPage() {
+  return <FlowDatabasePage category="organization" />;
+}
+
+/**
+ * หน้าสร้าง CAR Flow (ขั้นที่ 1) — รับค่า category จาก URL เพื่อตั้งค่าเริ่มต้น แล้วสร้างเสร็จไปขั้นที่ 2.
  * @returns JSX
  */
 export function NewFlowPage() {
-  // Step 1: hooks
   const navigate = useNavigate();
   const toast = useToast();
   const { actor } = useSession();
-  // Step 2: render
+  const [params] = useSearchParams();
+  const category = parseFlowCategory(params.get('category'));
+  const meta = FLOW_CATEGORIES[category];
+
   return (
     <div className="page">
       <nav className="breadcrumb" aria-label="เส้นทาง">
-        <Link to="/flows">CAR Flow</Link> / สร้างใหม่
+        <Link to={meta.route}>{meta.title}</Link> / เพิ่ม CAR
       </nav>
-      <h1>สร้าง CAR Flow</h1>
+      <h1>เพิ่ม CAR · {meta.title}</h1>
       {!actor && <p className="banner banner-warning">โปรดเลือก &quot;ทำงานในนามของ&quot; ก่อนสร้าง</p>}
-      <FlowStepper steps={FLOW_STEPS} current={1} completed={0} onSelect={() => undefined} />
+      <WorkflowStepper steps={FLOW_STEPS} current={1} completed={0} onSelect={() => undefined} />
       <Step1Scope
+        key={category}
         flow={null}
+        initialCategory={category}
         canCreateOrganization={actor?.roles.some((role) => role === 'EPG' || role === 'ADMIN') ?? false}
         onSaved={(f) => {
+          if (category === 'product_service') {
+            markProductServiceFlow(f.id);
+          }
           toast.show(`สร้าง ${f.code} แล้ว — ระบบดึงปัญหาในขอบเขต ${String(f.problems.length)} รายการ`);
           void navigate(`/flows/${encodeURIComponent(f.id)}?step=2`);
         }}
@@ -158,7 +160,7 @@ export function NewFlowPage() {
 }
 
 /**
- * หน้า CAR Flow: Stepper 9 ขั้น + ฟอร์มของขั้นที่เลือก (ไปได้เฉพาะขั้นที่ผ่านแล้วและขั้นถัดไป).
+ * หน้า CAR Flow: Stepper + ฟอร์มของขั้นที่เลือก (ไปได้เฉพาะขั้นที่ผ่านแล้วและขั้นถัดไป).
  * @returns JSX
  */
 export function FlowDetailPage() {
@@ -172,8 +174,21 @@ export function FlowDetailPage() {
   const flow = state.data;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [exportBusy, setExportBusy] = useState(false);
+  const [selectedTechniquesByFlow, setSelectedTechniquesByFlow] = useState<Record<string, AnalysisTechnique[]>>({});
+  const [primaryTechByFlow, setPrimaryTechByFlow] = useState<Record<string, AnalysisTechnique | null>>({});
+  const [step1MetaByFlow, setStep1MetaByFlow] = useState<Record<string, Step1Metadata>>({});
+  const selectedTechniques = flow
+    ? (selectedTechniquesByFlow[flow.id] ?? loadSelectedTechniques(flow.id))
+    : [];
+  const primaryTechnique = flow
+    ? (primaryTechByFlow[flow.id] !== undefined ? primaryTechByFlow[flow.id] : loadPrimaryTechnique(flow.id))
+    : null;
+  const step1Meta = flow
+    ? (step1MetaByFlow[flow.id] ?? loadStep1Metadata(flow.id, flow.level, flow.scope.projectCodes))
+    : null;
+  const uiCompleted = flow ? toUiCompletedStep(flow.completedStep) : 0;
   const requested = Number(params.get('step'));
-  const maxStep = flow ? Math.min(9, flow.completedStep + 1) : 1;
+  const maxStep = flow ? Math.min(8, uiCompleted + 1) : 1;
   const step = flow ? (requested >= 1 && requested <= maxStep ? requested : maxStep) : 1;
   // Step 2: ย้ายโฟกัสไปหัวข้อเมื่อเปลี่ยนขั้น (ผู้ใช้แป้นพิมพ์/โปรแกรมอ่านหน้าจอรู้ว่าเนื้อหาเปลี่ยน)
   const shownStep = flow ? step : 0;
@@ -203,16 +218,20 @@ export function FlowDetailPage() {
   if (state.loading && !flow) return <Skeleton rows={8} />;
   if (error && !flow) return <ErrorState message={error} onRetry={state.reload} />;
   if (!flow) return <EmptyState title="ไม่พบ CAR Flow" />;
+
+  const flowCategory = resolveFlowCategory(flow);
+  const categoryMeta = FLOW_CATEGORIES[flowCategory];
+
   // Step 4: props ของขั้น
   const props: StepProps = {
     flow,
     onSaved: (f: FlowDetail, next: boolean) => {
       state.setData(f);
       toast.show('บันทึกแล้ว');
-      if (next) go(Math.min(9, step + 1));
+      if (next) go(Math.min(8, step + 1));
     },
     onNext: () => {
-      go(Math.min(9, step + 1));
+      go(Math.min(8, step + 1));
     },
     onBack: () => {
       go(Math.max(1, step - 1));
@@ -223,7 +242,7 @@ export function FlowDetailPage() {
   return (
     <div className="page">
       <nav className="breadcrumb" aria-label="เส้นทาง">
-        <Link to="/flows">CAR Flow</Link> / {flow.code}
+        <Link to={categoryMeta.route}>{categoryMeta.title}</Link> / {flow.code}
       </nav>
       <div className="page-head">
         <h1 ref={headingRef} tabIndex={-1} data-testid="flow-heading">
@@ -239,25 +258,53 @@ export function FlowDetailPage() {
         </div>
       </div>
       <p className="muted" data-testid="flow-meta">
-        {LEVEL_LABEL[flow.level]} ·{' '}
-        {flow.scope.mode === 'DATE_RANGE' ? `ช่วงวันที่ ${flow.scope.from ?? ''} ถึง ${flow.scope.to ?? ''}` : `โครงการ ${flow.scope.projectCodes.join(', ')}`} · เทคนิค{' '}
-        {TECHNIQUE_LABEL[flow.technique]} · ผ่านแล้ว {flow.completedStep}/9 ขั้น
+        {flowCategory === 'product_service' ? 'หมวด Product & Service' : LEVEL_LABEL[flow.level]} ·{' '}
+        {flow.scope.mode === 'DATE_RANGE' ? `ช่วงวันที่ ${flow.scope.from ?? ''} ถึง ${flow.scope.to ?? ''}` : `โครงการ ${flow.scope.projectCodes.join(', ')}`}
+        {step1Meta ? ` · ${PROBLEM_TYPE_LABEL[step1Meta.problemType]}` : ''}
+        {step1Meta?.process ? ` · Process ${step1Meta.process}` : ''} · เทคนิค{' '}
+        {formatSelectedTechniques(selectedTechniques)} · ผ่านแล้ว {uiCompleted}/8 ขั้น
       </p>
       {!flow.canEdit && (
         <p className="banner banner-warning" role="note" data-testid="read-only">
           คุณดูได้อย่างเดียว (แก้ไขได้เฉพาะ{flow.level === 'ORGANIZATION' ? ' EPG/ผู้ดูแลระบบ' : 'สมาชิกโครงการที่เป็นผู้วิเคราะห์/PM/ผู้รายงาน'})
         </p>
       )}
-      <FlowStepper steps={FLOW_STEPS} current={step} completed={flow.completedStep} onSelect={go} />
-      {step === 1 && <Step1Scope key={key} flow={flow} canEdit={flow.canEdit} onSaved={props.onSaved} />}
+      <WorkflowStepper steps={FLOW_STEPS} current={step} completed={uiCompleted} onSelect={go} />
+      {step === 1 && (
+        <Step1Scope
+          key={key}
+          flow={flow}
+          canEdit={flow.canEdit}
+          selectedTechniques={selectedTechniques}
+          onTechniquesSaved={(nextTechniques) => {
+            setSelectedTechniquesByFlow((prev) => ({ ...prev, [flow.id]: nextTechniques }));
+          }}
+          onMetadataSaved={(nextMeta) => {
+            setStep1MetaByFlow((prev) => ({ ...prev, [flow.id]: nextMeta }));
+          }}
+          onSaved={props.onSaved}
+        />
+      )}
       {step === 2 && <Step2Problems key={key} {...props} />}
       {step === 3 && <Step3Grouping key={key} {...props} />}
-      {step === 4 && <Step4Calculation key={key} {...props} />}
-      {step === 5 && <Step5Selection key={key} {...props} />}
+      {step === 4 && (
+        <Step4Calculation
+          key={key}
+          {...props}
+          selectedTechniques={selectedTechniques}
+          primaryTechnique={primaryTechnique}
+          onPrimaryTechniqueChange={(tech) => {
+            setPrimaryTechByFlow((prev) => ({ ...prev, [flow.id]: tech }));
+          }}
+          onEditTechniques={() => {
+            go(1);
+          }}
+        />
+      )}
+      {step === 5 && <Step5Selection key={key} {...props} primaryTechnique={primaryTechnique} />}
       {step === 6 && <Step6RootCause key={key} {...props} />}
-      {step === 7 && <Step7Causes key={key} {...props} />}
-      {step === 8 && <Step8Actions key={key} {...props} />}
-      {step === 9 && <Step9Effectiveness key={key} {...props} />}
+      {step === 7 && <Step8Actions key={key} {...props} />}
+      {step === 8 && <Step9Effectiveness key={key} {...props} />}
     </div>
   );
 }

@@ -1,87 +1,165 @@
 import { useState } from 'react';
 import { createFlow, saveScope } from '../../../api/flowApi';
-import { TECHNIQUE_LABEL, type FlowDetail, type ScopeInput, type ScopeMode, type Technique } from '../../../api/flowTypes';
+import type { FlowDetail, ScopeInput } from '../../../api/flowTypes';
 import type { CarLevel } from '../../../api/types';
 import { FormField } from '../../../components/FormField';
 import { ErrorState, Skeleton } from '../../../components/States';
 import { useAsync, useErrorText } from '../../../lib/hooks';
+import {
+  DEFAULT_ANALYSIS_TECHNIQUES,
+  loadSelectedTechniques,
+  saveSelectedTechniques,
+  type AnalysisTechnique,
+} from '../analysisTechniques';
+import { ProjectMultiSelect } from '../components/ProjectMultiSelect';
+import { TechniqueSelector } from '../components/TechniqueSelector';
+import { FLOW_CATEGORIES, type FlowCategory } from '../flowCategories';
 import { validateScope } from '../flowValidation';
+import {
+  defaultStep1Metadata,
+  loadStep1Metadata,
+  PROBLEM_TYPE_LABEL,
+  PROCESS_OPTIONS,
+  saveStep1Metadata,
+  type ProblemType,
+  type ProcessType,
+  type Step1Metadata,
+} from '../step1Metadata';
 import { listProjects, StepErrors, StepNav, useStepSave } from '../stepKit';
 
 /**
- * ค่าเริ่มต้นของฟอร์มขั้นที่ 1.
+ * ค่าเริ่มต้นของฟอร์มขั้นที่ 1 (ล็อกระดับ CAR อัตโนมัติตาม Database ที่เข้ามา).
  * @param flow flow เดิม (null = สร้างใหม่)
+ * @param initialCategory หมวดหมู่ตั้งต้นเมื่อสร้างใหม่
  * @returns ค่าในฟอร์ม
  */
-function initial(flow: FlowDetail | null): ScopeInput {
-  // Step 1: แก้ไข → ใช้ค่าเดิม, สร้างใหม่ → ค่าว่าง
+function initial(flow: FlowDetail | null, initialCategory?: FlowCategory): ScopeInput {
   if (flow) {
-    return { title: flow.title, technique: flow.technique, ...flow.scope };
+    return {
+      title: flow.title,
+      level: flow.level,
+      mode: 'PROJECTS',
+      projectCodes: flow.scope.projectCodes,
+      from: null,
+      to: null,
+      technique: flow.technique,
+    };
   }
-  return { title: '', level: 'PROJECT', mode: 'PROJECTS', projectCodes: [], from: null, to: null, technique: 'PARETO' };
+  const level: CarLevel = initialCategory ? FLOW_CATEGORIES[initialCategory].defaultLevel : 'ORGANIZATION';
+  return { title: '', level, mode: 'PROJECTS', projectCodes: [], from: null, to: null, technique: 'PARETO' };
 }
 
 /**
- * ขั้นที่ 1: ชื่อ ระดับ (Organization/Project) ขอบเขต (หลายโครงการ หรือช่วงวันที่) และเทคนิค (Pareto/Hypothesis).
- * @param props flow เดิม (null = สร้างใหม่) และ callback เมื่อบันทึก
- * @returns JSX
+ * ขั้นที่ 1: ชื่อ CAR, โครงการ, Problem Type, Process และเทคนิควิเคราะห์ (เลือกได้หลายรายการ).
+ * ระดับ CAR ถูกล็อกอัตโนมัติตาม Database ที่เข้ามา (Organization / Project / Product & Service).
  */
 export function Step1Scope({
   flow,
+  initialCategory,
   canEdit = true,
   canCreateOrganization = true,
+  selectedTechniques: initialSelectedTechniques,
+  onTechniquesSaved,
+  onMetadataSaved,
   onSaved,
 }: {
   flow: FlowDetail | null;
+  initialCategory?: FlowCategory;
   canEdit?: boolean;
   canCreateOrganization?: boolean;
+  selectedTechniques?: readonly AnalysisTechnique[];
+  onTechniquesSaved?: (techniques: AnalysisTechnique[]) => void;
+  onMetadataSaved?: (meta: Step1Metadata) => void;
   onSaved: (flow: FlowDetail, next: boolean) => void;
 }) {
-  // Step 1: state และรายชื่อโครงการ
-  const [form, setForm] = useState<ScopeInput>(() => initial(flow));
+  // Step 1: state ของฟอร์ม, metadata ขั้นที่ 1 และเทคนิคที่เลือก
+  const [form, setForm] = useState<ScopeInput>(() => initial(flow, initialCategory));
+  const [meta, setMeta] = useState<Step1Metadata>(() =>
+    flow
+      ? loadStep1Metadata(flow.id, flow.level, flow.scope.projectCodes)
+      : defaultStep1Metadata(form.level),
+  );
+  const [selectedTechniques, setSelectedTechniques] = useState<AnalysisTechnique[]>(() => {
+    if (initialSelectedTechniques) return [...initialSelectedTechniques];
+    return flow ? loadSelectedTechniques(flow.id) : [...DEFAULT_ANALYSIS_TECHNIQUES];
+  });
+
   const projects = useAsync((s) => listProjects(s), []);
   const loadError = useErrorText(projects.error);
   const { busy, errors, run } = useStepSave();
+
+  const isOrganization = form.level === 'ORGANIZATION';
+
   const set = (patch: Partial<ScopeInput>) => {
     setForm((f) => ({ ...f, ...patch }));
   };
-  // Step 2: เปลี่ยนระดับ → ปรับวิธีกำหนดขอบเขตให้ถูกต้อง
-  const setLevel = (level: CarLevel) => {
-    set(level === 'PROJECT' ? { level, mode: 'PROJECTS', projectCodes: form.projectCodes.slice(0, 1) } : { level });
+
+  const selectProblemType = (nextType: ProblemType) => {
+    if (isOrganization) return;
+    setMeta((prev) => ({ ...prev, problemType: nextType }));
   };
-  const toggleProject = (code: string) => {
-    set({ projectCodes: form.projectCodes.includes(code) ? form.projectCodes.filter((c) => c !== code) : [...form.projectCodes, code] });
-  };
-  // Step 3: บันทึก (ส่งเฉพาะช่องที่ใช้กับวิธีที่เลือก)
+
+  // Step 2: บันทึก (ตรวจข้อมูล, บันทึก backend และซิงก์ metadata + selectedTechniques)
   const submit = async () => {
     const body: ScopeInput = {
       ...form,
       title: form.title.trim(),
-      projectCodes: form.mode === 'PROJECTS' ? form.projectCodes : [],
-      from: form.mode === 'DATE_RANGE' ? form.from : null,
-      to: form.mode === 'DATE_RANGE' ? form.to : null,
+      mode: 'PROJECTS',
+      projectCodes: form.projectCodes,
+      from: null,
+      to: null,
+      technique: 'PARETO',
     };
-    const saved = await run(validateScope(body), () => (flow ? saveScope(flow.id, flow.version, body) : createFlow(body)));
-    if (saved) onSaved(saved, true);
+    const saved = await run(validateScope(body, selectedTechniques, meta.process), () =>
+      flow ? saveScope(flow.id, flow.version, body) : createFlow(body),
+    );
+    if (saved) {
+      const nextMeta: Step1Metadata = {
+        problemType: isOrganization ? 'PROBLEM_COLLECTION' : meta.problemType,
+        process: meta.process,
+        selectedProjects: body.projectCodes,
+      };
+      saveSelectedTechniques(saved.id, selectedTechniques);
+      saveStep1Metadata(saved.id, nextMeta);
+      onTechniquesSaved?.(selectedTechniques);
+      onMetadataSaved?.(nextMeta);
+      onSaved(saved, true);
+    }
   };
-  // Step 4: render
+
+  // Step 3: render
   if (projects.loading && !projects.data) return <Skeleton rows={6} />;
   if (loadError) return <ErrorState message={loadError} onRetry={projects.reload} />;
   const list = projects.data ?? [];
+
+  const levelBadgeLabel =
+    !flow && initialCategory === 'product_service'
+      ? 'Product & Service CAR'
+      : isOrganization
+        ? 'Organization CAR'
+        : 'Project CAR';
+
   return (
     <section className="flow-step" aria-labelledby="step1-h" data-testid="step1">
-      <h2 id="step1-h">ขั้นที่ 1: ขอบเขตและเทคนิค</h2>
+      <div className="level-badge-row">
+        <h2 id="step1-h">ขั้นที่ 1: ขอบเขตและเทคนิค</h2>
+        <span className="level-badge" data-testid="locked-level-badge">
+          {levelBadgeLabel}
+        </span>
+      </div>
+
       {flow && (
         <p className="hint">
           ถ้าเปลี่ยนขอบเขต ระบบจะดึงปัญหาในขอบเขตใหม่และล้างการจัดกลุ่ม/ผลวิเคราะห์ของขั้นถัดไป
         </p>
       )}
       <StepErrors errors={errors} keys={['level', 'mode', 'step']} />
-      {!flow && form.level === 'ORGANIZATION' && !canCreateOrganization && (
+      {!flow && isOrganization && !canCreateOrganization && (
         <p className="banner banner-warning" role="note" data-testid="organization-create-permission">
-          Organization CAR สร้างได้เฉพาะ EPG หรือผู้ดูแลระบบ กรุณาเปลี่ยนผู้ใช้ในเมนู “ทำงานในนามของ” หรือเลือก Project CAR
+          Organization CAR สร้างได้เฉพาะ EPG หรือผู้ดูแลระบบ กรุณาเปลี่ยนผู้ใช้ในเมนู “ทำงานในนามของ”
         </p>
       )}
+
       <fieldset disabled={!canEdit} className="stack">
         <FormField label="ชื่อ CAR" required error={errors.title}>
           <input
@@ -94,37 +172,18 @@ export function Step1Scope({
             }}
           />
         </FormField>
-        <fieldset className="choice-row">
-          <legend>ระดับ CAR *</legend>
-          <label>
-            <input type="radio" name="level" data-testid="level-org" checked={form.level === 'ORGANIZATION'} onChange={() => { setLevel('ORGANIZATION'); }} />
-            Organization CAR (หลายโครงการ หรือช่วงวันที่)
-          </label>
-          <label>
-            <input type="radio" name="level" data-testid="level-project" checked={form.level === 'PROJECT'} onChange={() => { setLevel('PROJECT'); }} />
-            Project CAR (1 โครงการ)
-          </label>
-        </fieldset>
-        {form.level === 'ORGANIZATION' && (
-          <fieldset className="choice-row">
-            <legend>วิธีกำหนดขอบเขต *</legend>
-            {(['PROJECTS', 'DATE_RANGE'] as ScopeMode[]).map((m) => (
-              <label key={m}>
-                <input
-                  type="radio"
-                  name="mode"
-                  data-testid={`mode-${m}`}
-                  checked={form.mode === m}
-                  onChange={() => {
-                    set({ mode: m });
-                  }}
-                />
-                {m === 'PROJECTS' ? 'เลือกหลายโครงการ (≥ 2)' : 'ช่วงวันที่ (ทุกโครงการ)'}
-              </label>
-            ))}
-          </fieldset>
-        )}
-        {form.mode === 'PROJECTS' && form.level === 'PROJECT' && (
+
+        {isOrganization ? (
+          <ProjectMultiSelect
+            projects={list}
+            selected={form.projectCodes}
+            onChange={(nextCodes) => {
+              set({ projectCodes: nextCodes });
+            }}
+            error={errors.projectCodes}
+            disabled={!canEdit}
+          />
+        ) : (
           <FormField label="โครงการ" required error={errors.projectCodes}>
             <select
               data-testid="project-select"
@@ -142,75 +201,71 @@ export function Step1Scope({
             </select>
           </FormField>
         )}
-        {form.mode === 'PROJECTS' && form.level === 'ORGANIZATION' && (
-          <fieldset className="choice-row" aria-describedby={errors.projectCodes ? 'proj-err' : undefined} aria-invalid={errors.projectCodes ? true : undefined}>
-            <legend>โครงการ (เลือกอย่างน้อย 2) *</legend>
-            {list.map((p) => (
-              <label key={p.code}>
-                <input
-                  type="checkbox"
-                  data-testid={`project-${p.code}`}
-                  checked={form.projectCodes.includes(p.code)}
-                  onChange={() => {
-                    toggleProject(p.code);
-                  }}
-                />
-                {p.code} · {p.name}
-              </label>
-            ))}
-            {errors.projectCodes && (
-              <small id="proj-err" className="error-text">
-                {errors.projectCodes}
-              </small>
-            )}
-          </fieldset>
-        )}
-        {form.mode === 'DATE_RANGE' && (
-          <div className="form-grid">
-            <FormField label="วันเริ่ม" required error={errors.from}>
-              <input
-                type="date"
-                data-testid="range-from"
-                value={form.from ?? ''}
-                onChange={(e) => {
-                  set({ from: e.target.value || null });
-                }}
-              />
-            </FormField>
-            <FormField label="วันสิ้นสุด" required error={errors.to}>
-              <input
-                type="date"
-                data-testid="range-to"
-                value={form.to ?? ''}
-                onChange={(e) => {
-                  set({ to: e.target.value || null });
-                }}
-              />
-            </FormField>
+
+        <fieldset className="problem-type-fieldset" data-testid="problem-type-section">
+          <legend>ประเภทปัญหา (Problem Type) *</legend>
+          <div className="problem-type-grid">
+            {(['SINGLE_PROBLEM', 'PROBLEM_COLLECTION'] as const).map((type) => {
+              const checked = meta.problemType === type;
+              const locked = isOrganization || !canEdit;
+              return (
+                <label
+                  key={type}
+                  className={`problem-type-card${checked ? ' problem-type-card-selected' : ''}${locked ? ' problem-type-locked' : ''}`}
+                  data-testid={`problem-type-card-${type}`}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid={`problem-type-${type}`}
+                    checked={checked}
+                    disabled={locked}
+                    onChange={() => {
+                      selectProblemType(type);
+                    }}
+                  />
+                  <span>{PROBLEM_TYPE_LABEL[type]}</span>
+                </label>
+              );
+            })}
           </div>
-        )}
-        <fieldset className="choice-row">
-          <legend>เทคนิควิเคราะห์ (ขั้นที่ 4) *</legend>
-          {(['PARETO', 'HYPOTHESIS'] as Technique[]).map((t) => (
-            <label key={t}>
-              <input
-                type="radio"
-                name="technique"
-                data-testid={`technique-${t}`}
-                checked={form.technique === t}
-                onChange={() => {
-                  set({ technique: t });
-                }}
-              />
-              {TECHNIQUE_LABEL[t]}
-            </label>
-          ))}
+          {isOrganization && (
+            <p className="hint" data-testid="problem-type-org-hint">
+              Organization CAR ใช้โหมด Problem Collection เสมอ
+            </p>
+          )}
         </fieldset>
+
+        <FormField label="Process" required error={errors.process}>
+          <select
+            data-testid="process-select"
+            value={meta.process ?? ''}
+            aria-invalid={errors.process ? true : undefined}
+            onChange={(e) => {
+              const value = e.target.value;
+              setMeta((prev) => ({ ...prev, process: value ? (value as ProcessType) : null }));
+            }}
+          >
+            <option value="">— เลือก Process —</option>
+            {PROCESS_OPTIONS.map((proc) => (
+              <option key={proc} value={proc}>
+                {proc}
+              </option>
+            ))}
+          </select>
+        </FormField>
+
+        <TechniqueSelector
+          selected={selectedTechniques}
+          onChange={setSelectedTechniques}
+          error={errors.techniques}
+          disabled={!canEdit}
+        />
       </fieldset>
+
       <StepNav
         step={1}
         busy={busy}
-        canEdit={canEdit && (flow !== null || form.level !== 'ORGANIZATION' || canCreateOrganization)}
+        canEdit={canEdit && (flow !== null || !isOrganization || canCreateOrganization)}
         primaryLabel={flow ? 'บันทึกและไปขั้นถัดไป' : 'สร้างและไปขั้นถัดไป'}
         onPrimary={() => void submit()}
       />

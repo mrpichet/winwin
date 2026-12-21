@@ -3,17 +3,44 @@ import { describe, expect, it, vi } from 'vitest';
 import { FLOW_STEPS } from '../api/flowTypes';
 import { FlowStepper } from './FlowStepper';
 
-describe('FlowStepper', () => {
-  it('ไปได้เฉพาะขั้นที่ผ่านแล้วและขั้นถัดไป; ขั้นปัจจุบันมี aria-current', () => {
-    // Step 1: ผ่านแล้ว 3 ขั้น เปิดขั้นที่ 2
+describe('FlowStepper / WorkflowStepper (3 Phase Boxes)', () => {
+  it('แสดงเฉพาะ 3 กล่องหลักแนวนอน ไม่มีปุ่มขั้นย่อย 1–9 และไม่มีป้าย Steps X–Y', () => {
+    render(<FlowStepper steps={FLOW_STEPS} current={5} completed={4} onSelect={vi.fn()} />);
+
+    const box1 = screen.getByTestId<HTMLButtonElement>('phase-select-problem');
+    const box2 = screen.getByTestId<HTMLButtonElement>('phase-select-root-cause');
+    const box3 = screen.getByTestId<HTMLButtonElement>('phase-select-solution');
+
+    expect(box1.textContent).toContain('Select Problem');
+    expect(box2.textContent).toContain('Select Root Cause');
+    expect(box3.textContent).toContain('Select Solution');
+
+    expect(box1.getAttribute('data-state')).toBe('done');
+    expect(box2.getAttribute('data-state')).toBe('active');
+    expect(box3.getAttribute('data-state')).toBe('pending');
+    expect(box2.getAttribute('aria-current')).toBe('step');
+
+    // แสดง progress ของระบบ 8 ขั้น (4 / 2 / 2)
+    expect(box1.textContent).toContain('4/4');
+    expect(box2.textContent).toContain('0/2');
+    expect(box3.textContent).toContain('0/2');
+
+    // ต้องไม่มีปุ่มขั้นย่อยหรือป้ายช่วง Steps
+    expect(screen.queryByTestId('step-1')).toBeNull();
+    expect(screen.queryByText(/Steps 1/)).toBeNull();
+    expect(screen.queryByText('ขอบเขตและเทคนิค')).toBeNull();
+
+    // กล่องที่ยังไม่ถึงต้องถูกปิดใช้งาน
+    expect(box1.disabled).toBe(false);
+    expect(box2.disabled).toBe(false);
+    expect(box3.disabled).toBe(true);
+  });
+
+  it('คลิกกล่องเฟสแล้วนำทางไปยังขั้นที่ถูกต้องของเฟสนั้น', () => {
     const onSelect = vi.fn();
-    render(<FlowStepper steps={FLOW_STEPS} current={2} completed={3} onSelect={onSelect} />);
-    const button = (n: number) => screen.getByTestId<HTMLButtonElement>(`step-${String(n)}`);
-    expect(button(4).disabled).toBe(false);
-    expect(button(5).disabled).toBe(true);
-    expect(button(2).getAttribute('aria-current')).toBe('step');
-    // Step 2: กดขั้นที่ทำได้
-    fireEvent.click(button(4));
-    expect(onSelect).toHaveBeenCalledWith(4);
+    render(<FlowStepper steps={FLOW_STEPS} current={5} completed={4} onSelect={onSelect} />);
+
+    fireEvent.click(screen.getByTestId('phase-select-problem'));
+    expect(onSelect).toHaveBeenCalledWith(1);
   });
 });

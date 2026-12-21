@@ -7,7 +7,9 @@ import { applyTheme, loadTheme, type ThemeMode } from './theme';
 import { useToast } from './toast';
 
 const NAV: { to: string; label: string }[] = [
-  { to: '/flows', label: 'CAR Flow (Org/Project)' },
+  { to: '/flows/organization', label: 'CAR Organization Database' },
+  { to: '/flows/project', label: 'CAR Project Database' },
+  { to: '/flows/product-service', label: 'CAR Product & Service Database' },
   { to: '/settings', label: 'ตั้งค่า' },
 ];
 

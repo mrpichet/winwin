@@ -1,12 +1,29 @@
-import { useState } from 'react';
+import { useState, type ComponentType } from 'react';
 import { saveCalculation } from '../../../api/flowApi';
-import { ALPHAS, TECHNIQUE_LABEL, type ChiSquareResult, type FlowDetail, type Technique } from '../../../api/flowTypes';
-import { ChiSquareChart } from '../../../components/charts/ChiSquareChart';
-import { ScoreParetoChart } from '../../../components/charts/ScoreParetoChart';
+import type { FlowDetail } from '../../../api/flowTypes';
 import { formatNumber } from '../../../lib/format';
+import {
+  formatSelectedTechniques,
+  getTechniqueOption,
+  loadSelectedTechniques,
+  type AnalysisTechnique,
+} from '../analysisTechniques';
 import { validateWeights } from '../flowValidation';
 import { StepErrors, StepNav, toNumber, useStepSave, type StepProps } from '../stepKit';
 import { groupFrequency } from './Step3Grouping';
+import { FmeaOutput } from './step4/FmeaOutput';
+import { HistogramOutput } from './step4/HistogramOutput';
+import { ParetoOutput } from './step4/ParetoOutput';
+import { PickChartOutput } from './step4/PickChartOutput';
+import { loadPrimaryTechnique, savePrimaryTechnique } from './step4/step4Storage';
+import type { PreviewScoreRow, TechniqueOutputProps } from './step4/types';
+
+const TECHNIQUE_OUTPUT_COMPONENTS: Record<AnalysisTechnique, ComponentType<TechniqueOutputProps>> = {
+  PICK_CHART: PickChartOutput,
+  FMEA: FmeaOutput,
+  HISTOGRAM: HistogramOutput,
+  PARETO: ParetoOutput,
+};
 
 /**
  * คะแนนของหมวดในฟอร์ม (ความถี่ × น้ำหนัก) เรียงจากมากไปน้อย — ใช้แสดงตัวอย่างก่อนกดคำนวณ.
@@ -14,8 +31,7 @@ import { groupFrequency } from './Step3Grouping';
  * @param weights น้ำหนักในฟอร์ม
  * @returns แถวคะแนน
  */
-export function previewScores(flow: FlowDetail, weights: Record<string, string>) {
-  // Step 1: คำนวณ Score ต่อหมวด
+export function previewScores(flow: FlowDetail, weights: Record<string, string>): PreviewScoreRow[] {
   return flow.groups
     .map((g) => {
       const frequency = groupFrequency(g, flow.problems);
@@ -25,147 +41,111 @@ export function previewScores(flow: FlowDetail, weights: Record<string, string>)
     .sort((a, b) => (Number.isNaN(b.score) ? -1 : b.score) - (Number.isNaN(a.score) ? -1 : a.score));
 }
 
-/**
- * ผล chi-square: ตาราง observed/expected/residual, χ², df, p, ข้อสรุป และคำเตือน.
- * @param props ผลการทดสอบ
- * @returns JSX
- */
-function ChiSquarePanel({ result }: { result: ChiSquareResult }) {
-  // Step 1: render
-  return (
-    <div className="stack" data-testid="chi-result">
-      {result.warnings.length > 0 && (
-        <div className="banner banner-warning" role="alert" data-testid="chi-warnings">
-          <strong>คำเตือน: </strong>
-          <ul className="inline-list">
-            {result.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <dl className="stat-inline">
-        <div>
-          <dt>χ²</dt>
-          <dd data-testid="chi-stat">{formatNumber(result.chiSquare, 4)}</dd>
-        </div>
-        <div>
-          <dt>df</dt>
-          <dd data-testid="chi-df">{result.degreesOfFreedom}</dd>
-        </div>
-        <div>
-          <dt>p-value</dt>
-          <dd data-testid="chi-p">{formatNumber(result.pValue, 4)}</dd>
-        </div>
-        <div>
-          <dt>alpha</dt>
-          <dd>{result.alpha}</dd>
-        </div>
-        <div>
-          <dt>ค่าวิกฤตของ |residual|</dt>
-          <dd>{formatNumber(result.criticalResidual, 3)}</dd>
-        </div>
-      </dl>
-      <p className={result.rejectH0 ? 'warning-text' : ''} data-testid="chi-conclusion">
-        <strong>ข้อสรุป: </strong>
-        {result.conclusion}
-      </p>
-      <div className="table-wrap">
-        <table className="table table-compact" data-testid="chi-table">
-          <caption className="visually-hidden">ตาราง Chi-square goodness-of-fit</caption>
-          <thead>
-            <tr>
-              <th scope="col">หมวด</th>
-              <th scope="col" className="num">Observed</th>
-              <th scope="col" className="num">Expected</th>
-              <th scope="col" className="num">Std. residual</th>
-              <th scope="col">มีนัยสำคัญ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.rows.map((r) => (
-              <tr key={r.groupId} className={r.significant ? 'row-warning' : undefined}>
-                <td>{r.name}</td>
-                <td className="num">{r.observed}</td>
-                <td className="num">{formatNumber(r.expected)}</td>
-                <td className="num">{formatNumber(r.residual, 3)}</td>
-                <td>{r.significant ? `ใช่ (|r| > ${formatNumber(result.criticalResidual, 3)})` : '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <ChiSquareChart result={result} />
-      <p className="hint">Hypothesis ใช้ความถี่เท่านั้น; น้ำหนักใช้จัดอันดับ Score สำหรับการเลือกในขั้นที่ 5</p>
-    </div>
-  );
+export interface Step4CalculationProps extends StepProps {
+  selectedTechniques?: readonly AnalysisTechnique[];
+  primaryTechnique?: AnalysisTechnique | null;
+  onPrimaryTechniqueChange?: (tech: AnalysisTechnique | null) => void;
+  onEditTechniques?: () => void;
 }
 
 /**
- * ขั้นที่ 4: น้ำหนัก → Score = ความถี่ × น้ำหนัก (เรียงมากไปน้อย) แล้ววิเคราะห์ด้วย Pareto หรือ Chi-square ตามเทคนิค.
- * @param props ข้อมูลขั้น
+ * ขั้นที่ 4: น้ำหนัก → คำนวณผลวิเคราะห์ (ปุ่มคำนวณอยู่มุมขวาบน) และเลือกผลลัพธ์หลัก 1 เทคนิคก่อนไปขั้นที่ 5.
+ * @param props ข้อมูลขั้นและรายการเทคนิคที่เลือก
  * @returns JSX
  */
-export function Step4Calculation({ flow, onSaved, onNext, onBack }: StepProps) {
-  // Step 1: state (น้ำหนักเริ่มจากค่าที่บันทึก หรือค่าเริ่มต้นที่ระบบให้)
-  const [technique, setTechnique] = useState<Technique>(flow.technique);
-  const [alpha, setAlpha] = useState<number>(flow.alpha);
+export function Step4Calculation({
+  flow,
+  selectedTechniques: propSelectedTechniques,
+  primaryTechnique: propPrimaryTechnique,
+  onPrimaryTechniqueChange,
+  onEditTechniques,
+  onSaved,
+  onNext,
+  onBack,
+}: Step4CalculationProps) {
+  const selectedTechniques = propSelectedTechniques ?? loadSelectedTechniques(flow.id);
+  const [localPrimary, setLocalPrimary] = useState<AnalysisTechnique | null>(() => {
+    const initial = propPrimaryTechnique ?? loadPrimaryTechnique(flow.id);
+    return initial && selectedTechniques.includes(initial) ? initial : null;
+  });
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+
+  const activePrimary: AnalysisTechnique | null = (() => {
+    const candidate = propPrimaryTechnique !== undefined ? propPrimaryTechnique : localPrimary;
+    return candidate && selectedTechniques.includes(candidate) ? candidate : null;
+  })();
+
   const [weights, setWeights] = useState<Record<string, string>>(() =>
     Object.fromEntries(flow.groups.map((g) => [g.id, flow.weights[g.id] === undefined ? '' : String(flow.weights[g.id])])),
   );
   const { busy, errors, run } = useStepSave();
   const rows = previewScores(flow, weights);
   const numeric = Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, toNumber(v)]));
-  const dirty =
-    technique !== flow.technique || alpha !== flow.alpha || flow.groups.some((g) => numeric[g.id] !== flow.weights[g.id]);
+  const dirty = flow.groups.some((g) => numeric[g.id] !== flow.weights[g.id]);
   const analysis = flow.completedStep >= 4 && !dirty ? flow.analysis : null;
-  // Step 2: คำนวณ (บันทึกแล้วแสดงผลในขั้นเดิม)
+
+  const choosePrimary = (techId: AnalysisTechnique) => {
+    setLocalPrimary(techId);
+    setSelectionError(null);
+    savePrimaryTechnique(flow.id, techId);
+    onPrimaryTechniqueChange?.(techId);
+  };
+
   const calculate = async () => {
-    const saved = await run(validateWeights(flow.groups, numeric), () => saveCalculation(flow.id, flow.version, technique, alpha, numeric));
+    const saved = await run(validateWeights(flow.groups, numeric), () =>
+      saveCalculation(flow.id, flow.version, 'PARETO', flow.alpha, numeric),
+    );
     if (saved) onSaved(saved, false);
   };
-  // Step 3: render
+
+  const handleContinue = () => {
+    if (!analysis) {
+      setSelectionError('กรุณากดปุ่ม “คำนวณ” ด้านบนก่อนไปขั้นถัดไป');
+      return;
+    }
+    if (!activePrimary) {
+      setSelectionError('กรุณาเลือกผลลัพธ์จากเทคนิค 1 รายการเพื่อใช้ส่งต่อไปขั้นที่ 5');
+      return;
+    }
+    savePrimaryTechnique(flow.id, activePrimary);
+    onPrimaryTechniqueChange?.(activePrimary);
+    setSelectionError(null);
+    onNext();
+  };
+
   return (
     <section className="flow-step" aria-labelledby="step4-h" data-testid="step4">
-      <h2 id="step4-h">ขั้นที่ 4: คำนวณและวิเคราะห์</h2>
+      <div className="section-head">
+        <div>
+          <h2 id="step4-h">ขั้นที่ 4: คำนวณและวิเคราะห์</h2>
+          <p className="muted" data-testid="selected-techniques-summary">
+            เทคนิคที่เลือกจากขั้นที่ 1: <strong>{formatSelectedTechniques(selectedTechniques)}</strong>
+          </p>
+        </div>
+        <div className="button-row" data-testid="step4-top-actions">
+          {onEditTechniques && flow.canEdit && (
+            <button type="button" className="btn btn-secondary" data-testid="change-techniques" onClick={onEditTechniques}>
+              เปลี่ยนเทคนิค (ขั้นที่ 1)
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-testid="step4-calculate"
+            disabled={busy || !flow.canEdit}
+            aria-busy={busy || undefined}
+            onClick={() => {
+              void calculate();
+            }}
+          >
+            {busy ? 'กำลังคำนวณ…' : analysis ? 'คำนวณใหม่' : 'คำนวณ'}
+          </button>
+        </div>
+      </div>
+
       <StepErrors errors={errors} keys={['technique', 'alpha', 'step']} />
+
       <fieldset disabled={!flow.canEdit} className="stack">
-        <fieldset className="choice-row">
-          <legend>เทคนิค</legend>
-          {(['PARETO', 'HYPOTHESIS'] as Technique[]).map((t) => (
-            <label key={t}>
-              <input
-                type="radio"
-                name="calc-technique"
-                data-testid={`calc-technique-${t}`}
-                checked={technique === t}
-                onChange={() => {
-                  setTechnique(t);
-                }}
-              />
-              {TECHNIQUE_LABEL[t]}
-            </label>
-          ))}
-        </fieldset>
-        {technique === 'HYPOTHESIS' && (
-          <label className="field">
-            <span>ระดับนัยสำคัญ (alpha)</span>
-            <select
-              data-testid="alpha"
-              value={String(alpha)}
-              onChange={(e) => {
-                setAlpha(Number(e.target.value));
-              }}
-            >
-              {ALPHAS.map((a) => (
-                <option key={a} value={String(a)}>
-                  {a}
-                  {a === 0.05 ? ' (ค่าเริ่มต้น)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <div className="table-wrap">
           <table className="table table-compact" data-testid="score-table">
             <caption>Score = ความถี่ × น้ำหนัก (เรียงจากมากไปน้อย)</caption>
@@ -207,34 +187,64 @@ export function Step4Calculation({ flow, onSaved, onNext, onBack }: StepProps) {
         </div>
       </fieldset>
 
-      {dirty && flow.completedStep >= 4 && <p className="banner banner-warning">มีการเปลี่ยนแปลง — กด “คำนวณ” เพื่อดูผลล่าสุด</p>}
-      {analysis?.technique === 'PARETO' && analysis.pareto && (
-        <div className="stack" data-testid="pareto-result">
-          <ScoreParetoChart pareto={analysis.pareto} />
-        </div>
+      {dirty && flow.completedStep >= 4 && (
+        <p className="banner banner-warning">มีการเปลี่ยนแปลง — กดปุ่ม “คำนวณ” มุมขวาบนเพื่อดูผลล่าสุด</p>
       )}
-      {analysis?.technique === 'HYPOTHESIS' && analysis.chiSquare && <ChiSquarePanel result={analysis.chiSquare} />}
-      {analysis?.recommendationReason && (
-        <p className="banner" data-testid="recommendation">
-          <strong>ผลแนะนำ: </strong>
-          {analysis.recommendationReason}
+
+      <div className="primary-result-hint" role="note" data-testid="primary-result-hint">
+        <span>
+          เลือกผลลัพธ์หลัก <strong>1 เทคนิค</strong> ด้านล่างเพื่อใช้ส่งต่อไปยังขั้นที่ 5:{' '}
+          <strong>{activePrimary ? getTechniqueOption(activePrimary).label : 'ยังไม่ได้เลือก'}</strong>
+        </span>
+      </div>
+
+      {selectionError && (
+        <p className="banner banner-danger" role="alert" data-testid="primary-technique-error">
+          {selectionError}
         </p>
       )}
+
+      <div className="stack technique-outputs" data-testid="technique-outputs">
+        {selectedTechniques.map((techId) => {
+          const OutputComponent = TECHNIQUE_OUTPUT_COMPONENTS[techId];
+          const isSelected = activePrimary === techId;
+          const option = getTechniqueOption(techId);
+          return (
+            <div
+              key={techId}
+              className={`technique-selectable-wrap${isSelected ? ' technique-selectable-selected' : ''}`}
+              data-testid={`technique-selectable-${techId}`}
+              data-selected={isSelected ? 'true' : 'false'}
+            >
+              <label className="technique-select-bar">
+                <input
+                  type="radio"
+                  name="primary-technique-result"
+                  data-testid={`choose-primary-${techId}`}
+                  checked={isSelected}
+                  disabled={!flow.canEdit}
+                  onChange={() => {
+                    choosePrimary(techId);
+                  }}
+                />
+                <span>
+                  ใช้ผลลัพธ์จากเทคนิค <strong>{option.label}</strong> เป็นหลักสำหรับขั้นที่ 5
+                </span>
+                {isSelected && <span className="pill pill-system">เลือกใช้งานแล้ว</span>}
+              </label>
+              <OutputComponent flow={flow} scores={rows} analysis={analysis} />
+            </div>
+          );
+        })}
+      </div>
 
       <StepNav
         step={4}
         busy={busy}
         canEdit={flow.canEdit}
         onBack={onBack}
-        primaryLabel={analysis ? 'คำนวณใหม่' : 'คำนวณ'}
-        onPrimary={() => void calculate()}
-        extra={
-          analysis ? (
-            <button type="button" className="btn btn-secondary" data-testid="step-continue" onClick={onNext}>
-              ไปขั้นถัดไป
-            </button>
-          ) : undefined
-        }
+        primaryLabel="ไปขั้นถัดไป"
+        onPrimary={handleContinue}
       />
     </section>
   );
