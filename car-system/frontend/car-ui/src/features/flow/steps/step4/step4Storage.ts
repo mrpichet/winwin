@@ -1,4 +1,12 @@
+import {
+  readStorageJson,
+  readStorageString,
+  removeStorageKey,
+  writeStorageJson,
+  writeStorageString,
+} from '../../../../lib/storage';
 import { isAnalysisTechnique, type AnalysisTechnique } from '../../analysisTechniques';
+import { FLOW_STORAGE_KEYS } from '../../flowConstants';
 import { emitWorkspaceChanged } from '../../workspaceSyncBus';
 
 /**
@@ -17,10 +25,6 @@ export type FmeaScoresMap = Record<string, FmeaScoreEntry>;
 export type PickQuadrant = 'IMPLEMENT' | 'CHALLENGE' | 'POSSIBLE' | 'KILL';
 
 export type PickAssignmentsMap = Record<string, PickQuadrant>;
-
-const FMEA_PREFIX = 'car-flow:step4:fmea:';
-const PICK_PREFIX = 'car-flow:step4:pick:';
-const PRIMARY_TECH_PREFIX = 'car-flow:step4:primary-tech:';
 
 const VALID_QUADRANTS = new Set<string>(['IMPLEMENT', 'CHALLENGE', 'POSSIBLE', 'KILL']);
 
@@ -45,83 +49,56 @@ export function scaleFrequencyToOccurrence(frequency: number, maxFrequency: numb
 }
 
 export function loadFmeaScores(flowId: string): FmeaScoresMap {
-  try {
-    const raw = window.localStorage.getItem(`${FMEA_PREFIX}${flowId}`);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: FmeaScoresMap = {};
-    for (const [key, entry] of Object.entries(parsed as Record<string, unknown>)) {
-      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-        const record = entry as Record<string, unknown>;
-        out[key] = {
-          severity: clampScale(record.severity),
-          occurrence: clampScale(record.occurrence),
-          detection: clampScale(record.detection),
-        };
-      }
+  const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.step4Fmea}${flowId}`);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const out: FmeaScoresMap = {};
+  for (const [key, entry] of Object.entries(parsed as Record<string, unknown>)) {
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const record = entry as Record<string, unknown>;
+      out[key] = {
+        severity: clampScale(record.severity),
+        occurrence: clampScale(record.occurrence),
+        detection: clampScale(record.detection),
+      };
     }
-    return out;
-  } catch {
-    return {};
   }
+  return out;
 }
 
 export function saveFmeaScores(flowId: string, scores: FmeaScoresMap): void {
-  try {
-    window.localStorage.setItem(`${FMEA_PREFIX}${flowId}`, JSON.stringify(scores));
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
+  writeStorageJson(`${FLOW_STORAGE_KEYS.step4Fmea}${flowId}`, scores);
   emitWorkspaceChanged(flowId);
 }
 
 export function loadPickAssignments(flowId: string): PickAssignmentsMap {
-  try {
-    const raw = window.localStorage.getItem(`${PICK_PREFIX}${flowId}`);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: PickAssignmentsMap = {};
-    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof val === 'string' && VALID_QUADRANTS.has(val)) {
-        out[key] = val as PickQuadrant;
-      }
+  const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.step4Pick}${flowId}`);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const out: PickAssignmentsMap = {};
+  for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof val === 'string' && VALID_QUADRANTS.has(val)) {
+      out[key] = val as PickQuadrant;
     }
-    return out;
-  } catch {
-    return {};
   }
+  return out;
 }
 
 export function savePickAssignments(flowId: string, assignments: PickAssignmentsMap): void {
-  try {
-    window.localStorage.setItem(`${PICK_PREFIX}${flowId}`, JSON.stringify(assignments));
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
+  writeStorageJson(`${FLOW_STORAGE_KEYS.step4Pick}${flowId}`, assignments);
   emitWorkspaceChanged(flowId);
 }
 
 export function loadPrimaryTechnique(flowId: string): AnalysisTechnique | null {
-  try {
-    const raw = window.localStorage.getItem(`${PRIMARY_TECH_PREFIX}${flowId}`);
-    if (!raw || !isAnalysisTechnique(raw)) return null;
-    return raw;
-  } catch {
-    return null;
-  }
+  const raw = readStorageString(`${FLOW_STORAGE_KEYS.step4PrimaryTech}${flowId}`);
+  if (!raw || !isAnalysisTechnique(raw)) return null;
+  return raw;
 }
 
 export function savePrimaryTechnique(flowId: string, technique: AnalysisTechnique | null): void {
-  try {
-    if (technique === null) {
-      window.localStorage.removeItem(`${PRIMARY_TECH_PREFIX}${flowId}`);
-    } else {
-      window.localStorage.setItem(`${PRIMARY_TECH_PREFIX}${flowId}`, technique);
-    }
-  } catch {
-    // Ignore storage quota / privacy mode errors
+  const key = `${FLOW_STORAGE_KEYS.step4PrimaryTech}${flowId}`;
+  if (technique === null) {
+    removeStorageKey(key);
+  } else {
+    writeStorageString(key, technique);
   }
   emitWorkspaceChanged(flowId);
 }

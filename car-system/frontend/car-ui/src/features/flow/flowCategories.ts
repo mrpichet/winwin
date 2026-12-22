@@ -1,5 +1,7 @@
 import type { FlowListItem } from '../../api/flowTypes';
 import type { CarLevel } from '../../api/types';
+import { readStorageJson, writeStorageJson } from '../../lib/storage';
+import { FLOW_STORAGE_KEYS } from './flowConstants';
 
 export type FlowCategory = 'organization' | 'project' | 'product_service';
 
@@ -45,8 +47,6 @@ export const FLOW_CATEGORY_LIST: readonly FlowCategoryMeta[] = [
   FLOW_CATEGORIES.product_service,
 ];
 
-const PRODUCT_SERVICE_STORAGE_KEY = 'car-flow:product-service-ids';
-
 export function parseFlowCategory(raw: string | null | undefined): FlowCategory {
   if (raw === 'project') return 'project';
   if (raw === 'product_service' || raw === 'product-service') return 'product_service';
@@ -54,35 +54,21 @@ export function parseFlowCategory(raw: string | null | undefined): FlowCategory 
 }
 
 export function loadProductServiceFlowIds(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(PRODUCT_SERVICE_STORAGE_KEY);
-    if (!raw) return new Set();
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((item): item is string => typeof item === 'string'));
-  } catch {
-    return new Set();
-  }
+  const parsed = readStorageJson(FLOW_STORAGE_KEYS.productServiceIds);
+  if (!Array.isArray(parsed)) return new Set();
+  return new Set(parsed.filter((item): item is string => typeof item === 'string'));
 }
 
 export function markProductServiceFlow(flowId: string): void {
   const ids = loadProductServiceFlowIds();
   ids.add(flowId);
-  try {
-    window.localStorage.setItem(PRODUCT_SERVICE_STORAGE_KEY, JSON.stringify([...ids]));
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
+  writeStorageJson(FLOW_STORAGE_KEYS.productServiceIds, [...ids]);
 }
 
 export function unmarkProductServiceFlow(flowId: string): void {
   const ids = loadProductServiceFlowIds();
   if (!ids.delete(flowId)) return;
-  try {
-    window.localStorage.setItem(PRODUCT_SERVICE_STORAGE_KEY, JSON.stringify([...ids]));
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
+  writeStorageJson(FLOW_STORAGE_KEYS.productServiceIds, [...ids]);
 }
 
 export function resolveFlowCategory(flow: Pick<FlowListItem, 'id' | 'level'>): FlowCategory {

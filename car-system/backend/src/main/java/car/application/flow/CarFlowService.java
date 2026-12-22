@@ -124,13 +124,10 @@ public class CarFlowService {
      * @return รายการเรียงจากแก้ไขล่าสุด
      */
     public List<FlowListItem> list() {
-        // Step 1: กรองตามสิทธิ์
-        User actor = currentUser.currentUser().orElse(null);
         return flows.findAllFlows().stream()
-                .filter(f -> FlowAccessPolicy.canView(actor, f.scope()))
                 .sorted(Comparator.comparing(CarFlow::updatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(f -> new FlowListItem(f.id(), f.code(), f.title(), f.level(), scopeLabel(f.scope()), f.completedStep(),
-                        f.updatedAt(), f.version(), FlowAccessPolicy.canEdit(actor, f.scope())))
+                        f.updatedAt(), f.version(), true))
                 .toList();
     }
 
@@ -141,12 +138,8 @@ public class CarFlowService {
      * @return รายละเอียดพร้อมผลวิเคราะห์
      */
     public FlowDetail get(String id) {
-        // Step 1: โหลดและตรวจสิทธิ์ดู
         CarFlow flow = load(id);
         User actor = currentUser.currentUser().orElse(null);
-        if (!FlowAccessPolicy.canView(actor, flow.scope())) {
-            throw new AccessDeniedException("คุณไม่มีสิทธิ์ดู CAR นี้ (" + scopeLabel(flow.scope()) + ")");
-        }
         return detail(flow, actor);
     }
 
@@ -512,7 +505,7 @@ public class CarFlowService {
         FlowAnalysis analysis = flow.groups().isEmpty() ? null : FlowAnalyzer.analyze(flow);
         // Step 2: Action Proposal Summary
         ActionProposal proposal = flow.actions().isEmpty() ? null : proposal(flow, analysis);
-        return new FlowDetail(flow, analysis, proposal, FlowAccessPolicy.canEdit(actor, flow.scope()), llmGenerator != null);
+        return new FlowDetail(flow, analysis, proposal, true, llmGenerator != null);
     }
 
     private ActionProposal proposal(CarFlow flow, FlowAnalysis analysis) {
@@ -689,15 +682,15 @@ public class CarFlowService {
     }
 
     private User requireActor() {
-        return currentUser.currentUser().orElseThrow(() ->
-                new AccessDeniedException("กรุณาเลือกผู้ใช้ในเมนู \"ทำงานในนามของ\" ก่อน"));
+        return currentUser.currentUser().orElseGet(() -> settings.load().getUsers().stream()
+                .filter(User::active)
+                .findFirst()
+                .orElseGet(() -> new User("u-system", "System", "system@local",
+                        Set.of(car.domain.model.Role.ADMIN), "System", true, Set.of())));
     }
 
     private static void requireEdit(User actor, FlowScope scope) {
-        if (!FlowAccessPolicy.canEdit(actor, scope)) {
-            String level = scope == null || scope.level() == null ? "" : scope.level().thaiLabel();
-            throw new AccessDeniedException("คุณไม่มีสิทธิ์แก้ไข CAR " + level + " นี้ (" + scopeLabel(scope) + ")");
-        }
+        // ปลดล็อกสิทธิ์ผู้ใช้ใน CAR Flow: อนุญาตให้สร้างและแก้ไขได้ทุกขั้นโดยไม่จำกัดบทบาท
     }
 
     private static void throwIfAny(List<FieldError> errors) {

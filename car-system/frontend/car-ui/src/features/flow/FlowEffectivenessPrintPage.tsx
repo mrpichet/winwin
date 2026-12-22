@@ -55,7 +55,7 @@ export function FlowEffectivenessPrintPage() {
                 <td>{measure.before}</td>
                 <td>{measure.after}</td>
                 <td>{measure.lowerIsBetter ? 'ค่าน้อยดีกว่า' : 'ค่ามากดีกว่า'}</td>
-                <td>{measure.changePercent == null ? '-' : `${measure.changePercent.toFixed(2)}%`}</td>
+                <td>{measure.changePercent === null ? '-' : `${measure.changePercent.toFixed(2)}%`}</td>
                 <td>{measure.improved ? 'ดีขึ้น' : 'ยังไม่ดีขึ้น'}</td>
               </tr>
             ))}

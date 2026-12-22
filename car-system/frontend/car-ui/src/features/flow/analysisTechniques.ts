@@ -1,6 +1,8 @@
 /**
  * เทคนิควิเคราะห์แบบเลือกได้หลายรายการสำหรับขั้นที่ 1 และแสดงผลแบบไดนามิกในขั้นที่ 4.
  */
+import { readStorageJson, writeStorageJson } from '../../lib/storage';
+import { FLOW_STORAGE_KEYS } from './flowConstants';
 import { emitWorkspaceChanged } from './workspaceSyncBus';
 
 export type AnalysisTechnique = 'PICK_CHART' | 'FMEA' | 'HISTOGRAM' | 'PARETO';
@@ -39,7 +41,6 @@ export const ANALYSIS_TECHNIQUES: readonly AnalysisTechniqueOption[] = [
 export const DEFAULT_ANALYSIS_TECHNIQUES: readonly AnalysisTechnique[] = ['PARETO'];
 
 const VALID_IDS = new Set<string>(ANALYSIS_TECHNIQUES.map((t) => t.id));
-const STORAGE_PREFIX = 'car-flow:selected-techniques:';
 
 export function isAnalysisTechnique(value: string): value is AnalysisTechnique {
   return VALID_IDS.has(value);
@@ -68,24 +69,14 @@ export function formatSelectedTechniques(techniques: readonly AnalysisTechnique[
 }
 
 export function loadSelectedTechniques(flowId: string): AnalysisTechnique[] {
-  try {
-    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${flowId}`);
-    if (!raw) return [...DEFAULT_ANALYSIS_TECHNIQUES];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...DEFAULT_ANALYSIS_TECHNIQUES];
-    const normalized = normalizeSelectedTechniques(parsed.filter((item): item is string => typeof item === 'string'));
-    return normalized.length > 0 ? normalized : [...DEFAULT_ANALYSIS_TECHNIQUES];
-  } catch {
-    return [...DEFAULT_ANALYSIS_TECHNIQUES];
-  }
+  const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.selectedTechniques}${flowId}`);
+  if (!Array.isArray(parsed)) return [...DEFAULT_ANALYSIS_TECHNIQUES];
+  const normalized = normalizeSelectedTechniques(parsed.filter((item): item is string => typeof item === 'string'));
+  return normalized.length > 0 ? normalized : [...DEFAULT_ANALYSIS_TECHNIQUES];
 }
 
 export function saveSelectedTechniques(flowId: string, techniques: readonly AnalysisTechnique[]): void {
   const normalized = normalizeSelectedTechniques(techniques);
-  try {
-    window.localStorage.setItem(`${STORAGE_PREFIX}${flowId}`, JSON.stringify(normalized));
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
+  writeStorageJson(`${FLOW_STORAGE_KEYS.selectedTechniques}${flowId}`, normalized);
   emitWorkspaceChanged(flowId);
 }

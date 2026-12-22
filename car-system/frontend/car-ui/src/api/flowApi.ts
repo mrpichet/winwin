@@ -74,8 +74,8 @@ export function listFlows(signal?: AbortSignal): Promise<FlowListItem[]> {
 }
 
 /** ลบ CAR Flow หลังผู้ใช้ยืนยัน โดยส่ง version ป้องกันการลบข้อมูลที่ถูกแก้ไขระหว่างรอ. */
-export function deleteFlow(id: string, version: number): Promise<void> {
-  return request<void>(path(id), { method: 'DELETE', query: { version } });
+export async function deleteFlow(id: string, version: number): Promise<void> {
+  await request<unknown>(path(id), { method: 'DELETE', query: { version } });
 }
 
 /**

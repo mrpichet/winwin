@@ -8,6 +8,8 @@ import { useSession } from '../../app/session';
 import { useToast } from '../../app/toast';
 import { EmptyState, ErrorState, Skeleton } from '../../components/States';
 import { useAsync, useErrorText } from '../../lib/hooks';
+import { readStorageJson, writeStorageJson } from '../../lib/storage';
+import { FLOW_STORAGE_KEYS } from './flowConstants';
 
 export type ActionProposalStatus = 'Open' | 'In Progress' | 'Complete';
 
@@ -32,8 +34,6 @@ const AP_STATUS_OPTIONS: readonly { value: ActionProposalStatus; label: string }
   { value: 'Complete', label: 'Complete (เสร็จสิ้น)' },
 ];
 
-const AP_STORAGE_PREFIX = 'car-flow:ap-info-v2:';
-
 function emptyApRecord(apId: string): ActionProposalInfoRecord {
   return {
     apId,
@@ -53,43 +53,32 @@ function emptyApRecord(apId: string): ActionProposalInfoRecord {
 
 function loadApInfo(flowId: string, apId: string): ActionProposalInfoRecord {
   const blank = emptyApRecord(apId);
-  try {
-    const raw = window.localStorage.getItem(`${AP_STORAGE_PREFIX}${flowId}:${apId}`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const rec = parsed as Record<string, unknown>;
-        return {
-          apId,
-          actionProposalName: typeof rec.actionProposalName === 'string' ? rec.actionProposalName : '',
-          originator: typeof rec.originator === 'string' ? rec.originator : '',
-          problem: typeof rec.problem === 'string' ? rec.problem : '',
-          problemDescription: typeof rec.problemDescription === 'string' ? rec.problemDescription : '',
-          rootCause: typeof rec.rootCause === 'string' ? rec.rootCause : '',
-          rootCauseCategory: typeof rec.rootCauseCategory === 'string' ? rec.rootCauseCategory : '',
-          phaseOriginated: typeof rec.phaseOriginated === 'string' ? rec.phaseOriginated : '',
-          phaseFound: typeof rec.phaseFound === 'string' ? rec.phaseFound : '',
-          implementationStrategy: typeof rec.implementationStrategy === 'string' ? rec.implementationStrategy : '',
-          stepOfActionProposal: typeof rec.stepOfActionProposal === 'string' ? rec.stepOfActionProposal : '',
-          status:
-            rec.status === 'In Progress' || rec.status === 'Complete' || rec.status === 'Open'
-              ? rec.status
-              : 'Open',
-        };
-      }
-    }
-  } catch {
-    // Fall back to blank record
+  const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.actionProposal}${flowId}:${apId}`);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const rec = parsed as Record<string, unknown>;
+    return {
+      apId,
+      actionProposalName: typeof rec.actionProposalName === 'string' ? rec.actionProposalName : '',
+      originator: typeof rec.originator === 'string' ? rec.originator : '',
+      problem: typeof rec.problem === 'string' ? rec.problem : '',
+      problemDescription: typeof rec.problemDescription === 'string' ? rec.problemDescription : '',
+      rootCause: typeof rec.rootCause === 'string' ? rec.rootCause : '',
+      rootCauseCategory: typeof rec.rootCauseCategory === 'string' ? rec.rootCauseCategory : '',
+      phaseOriginated: typeof rec.phaseOriginated === 'string' ? rec.phaseOriginated : '',
+      phaseFound: typeof rec.phaseFound === 'string' ? rec.phaseFound : '',
+      implementationStrategy: typeof rec.implementationStrategy === 'string' ? rec.implementationStrategy : '',
+      stepOfActionProposal: typeof rec.stepOfActionProposal === 'string' ? rec.stepOfActionProposal : '',
+      status:
+        rec.status === 'In Progress' || rec.status === 'Complete' || rec.status === 'Open'
+          ? rec.status
+          : 'Open',
+    };
   }
   return blank;
 }
 
 function saveApInfo(flowId: string, record: ActionProposalInfoRecord): void {
-  try {
-    window.localStorage.setItem(`${AP_STORAGE_PREFIX}${flowId}:${record.apId}`, JSON.stringify(record));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${FLOW_STORAGE_KEYS.actionProposal}${flowId}:${record.apId}`, record);
 }
 
 function ActionProposalEditor({

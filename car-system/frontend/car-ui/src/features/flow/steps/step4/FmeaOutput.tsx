@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { formatNumber } from '../../../../lib/format';
+import { RECOMMENDED_RPN_THRESHOLD } from '../../flowConstants';
+import { classifyRpnRisk } from '../../fmeaUtils';
 import {
   loadFmeaScores,
   saveFmeaScores,
@@ -10,15 +12,6 @@ import {
 import type { TechniqueOutputProps } from './types';
 
 const SCALE_VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
-const RECOMMENDED_RPN_THRESHOLD = 100;
-
-type RiskLevel = 'high' | 'medium' | 'low';
-
-function classifyRisk(rpn: number): { level: RiskLevel; label: string } {
-  if (rpn >= RECOMMENDED_RPN_THRESHOLD) return { level: 'high', label: 'เสี่ยงสูง (High)' };
-  if (rpn >= 40) return { level: 'medium', label: 'เสี่ยงกลาง (Medium)' };
-  return { level: 'low', label: 'เสี่ยงต่ำ (Low)' };
-}
 
 function buildInitialEntries(
   flowId: string,
@@ -185,7 +178,7 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
           </thead>
           <tbody>
             {rows.map((row) => {
-              const risk = row.rpn !== null ? classifyRisk(row.rpn) : null;
+              const risk = row.rpn !== null ? classifyRpnRisk(row.rpn) : null;
               return (
                 <tr key={row.id} data-testid={`fmea-row-${row.id}`}>
                   <td>{row.name}</td>

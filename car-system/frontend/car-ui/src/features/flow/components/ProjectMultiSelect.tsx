@@ -76,7 +76,7 @@ export function ProjectMultiSelect({
   return (
     <div className="field project-multiselect" ref={containerRef} data-testid="project-multiselect">
       <span className="field-label">
-        โครงการ (เลือกอย่างน้อย 2) <span className="req" aria-hidden="true">*</span>
+        Project <span className="req" aria-hidden="true">*</span>
       </span>
       <button
         type="button"

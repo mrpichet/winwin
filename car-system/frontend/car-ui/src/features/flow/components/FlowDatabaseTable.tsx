@@ -1,6 +1,8 @@
 import { Link } from 'react-router';
 import { formatCarCode, formatProjectCodesLabel, type FlowListItem } from '../../../api/flowTypes';
+import { readStorageJson } from '../../../lib/storage';
 import type { FlowCategory } from '../flowCategories';
+import { FLOW_STORAGE_KEYS } from '../flowConstants';
 import { loadStep1Metadata } from '../step1Metadata';
 
 export interface FlowDatabaseTableProps {
@@ -16,19 +18,11 @@ const ACTION_LEVEL_LABEL: Record<FlowCategory, string> = {
   product_service: 'Product',
 };
 
-const CAR_INFO_KEY_PREFIX = 'car-flow:step6:car-info:';
-
 function readMeetingDate(flowId: string): string {
-  try {
-    const raw = window.localStorage.getItem(`${CAR_INFO_KEY_PREFIX}${flowId}`);
-    if (!raw) return '—';
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const val = (parsed as Record<string, unknown>).meetingDate;
-      if (typeof val === 'string' && val.trim()) return val.trim();
-    }
-  } catch {
-    // Ignore storage errors
+  const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.step6CarInfo}${flowId}`);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const val = (parsed as Record<string, unknown>).meetingDate;
+    if (typeof val === 'string' && val.trim()) return val.trim();
   }
   return '—';
 }

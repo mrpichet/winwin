@@ -3,111 +3,54 @@ import type {
   FlowDetail,
   RootCauseItem,
 } from '../../../../api/flowTypes';
+import { readStorageJson, writeStorageJson } from '../../../../lib/storage';
 import { loadSelectedTechniques } from '../../analysisTechniques';
+import { FLOW_STORAGE_KEYS } from '../../flowConstants';
+import { calculateEffortManDays } from '../../fmeaUtils';
 import {
   loadFmeaScores,
   saveFmeaScores,
   type FmeaScoresMap,
 } from '../step4/step4Storage';
 import { emitWorkspaceChanged } from '../../workspaceSyncBus';
+import {
+  FISHBONE_BRANCH_ORDER,
+  type CarInformationState,
+  type CarSummaryDetailRow,
+  type CarTeamMemberRow,
+  type FishboneBranch,
+  type FishboneByGroup,
+  type FishboneDiagramState,
+  type FishboneSubCause,
+  type FiveWhysState,
+  type FiveWhysStepItem,
+  type FmeaTableRow,
+  type SummaryActionLevel,
+  type SummaryActionStatus,
+} from './types';
 
-export interface FishboneSubCause {
-  id: string;
-  text: string;
-  highlighted: boolean;
-}
+export {
+  FISHBONE_BRANCH_ORDER,
+  type CarInformationState,
+  type CarSummaryDetailRow,
+  type CarTeamMemberRow,
+  type FishboneBranch,
+  type FishboneByGroup,
+  type FishboneDiagramState,
+  type FishboneSubCause,
+  type FiveWhysState,
+  type FiveWhysStepItem,
+  type FmeaTableRow,
+  type SummaryActionLevel,
+  type SummaryActionStatus,
+};
 
-export interface FishboneBranch {
-  id: string;
-  side: 'top' | 'bottom';
-  category: FishboneCategory;
-  label: string;
-  causes: FishboneSubCause[];
-}
-
-export interface FishboneDiagramState {
-  groupId: string;
-  categoryName: string;
-  effectText: string;
-  branches: FishboneBranch[];
-}
-
-export type FishboneByGroup = Record<string, FishboneDiagramState>;
-
-export interface FiveWhysStepItem {
-  id: string;
-  question: string;
-  answer: string;
-}
-
-export interface FiveWhysState {
-  problemStatement: string;
-  steps: FiveWhysStepItem[];
-}
-
-export interface FmeaTableRow {
-  id: string;
-  groupId?: string;
-  processStep: string;
-  failureMode: string;
-  effect: string;
-  severity: number;
-  cause: string;
-  occurrence: number;
-  detection: number;
-  actionProposals: string[];
-  recalcSeverity?: number | null;
-  recalcOccurrence?: number | null;
-  recalcDetection?: number | null;
-}
-
-export type SummaryActionLevel = 'Organization' | 'Project' | 'Product & Service';
-export type SummaryActionStatus = 'Open' | 'In Progress' | 'Closed';
-
-export interface CarSummaryDetailRow {
-  id: string;
-  topic: string;
-  category: string;
-  rootCause: string;
-  solution: string;
-  actionLevel: SummaryActionLevel;
-  actionProposals?: string[];
-  actionStatus: SummaryActionStatus;
-  actionDate: string;
-  owner: string;
-}
-
-export interface CarTeamMemberRow {
-  id: string;
-  name: string;
-  role: string;
-}
-
-export interface CarInformationState {
-  productProjectName: string;
-  carTopic: string;
-  issueId: string;
-  meetingDate: string;
-  attendeesCount: string;
-  durationMinutes: string;
-  members: CarTeamMemberRow[];
-}
-
-export const FISHBONE_BRANCH_ORDER: readonly { category: FishboneCategory; defaultLabel: string; side: 'top' | 'bottom' }[] = [
-  { category: 'MAN', defaultLabel: 'คน (Man)', side: 'top' },
-  { category: 'MACHINE', defaultLabel: 'เครื่องมือ/ระบบ (Machine)', side: 'top' },
-  { category: 'MATERIAL', defaultLabel: 'วัตถุดิบ/ข้อมูล (Material)', side: 'top' },
-  { category: 'METHOD', defaultLabel: 'วิธีการ (Method)', side: 'bottom' },
-  { category: 'MEASUREMENT', defaultLabel: 'การวัด (Measurement)', side: 'bottom' },
-  { category: 'ENVIRONMENT', defaultLabel: 'สภาพแวดล้อม (Environment)', side: 'bottom' },
-] as const;
-
-const FISHBONE_KEY = 'car-flow:step6:fishbone-v2:';
-const FIVE_WHYS_KEY = 'car-flow:step6:five-whys-v2:';
-const FMEA_KEY = 'car-flow:step6:fmea-v2:';
-const FISHBONE_DETAILS_KEY = 'car-flow:step6:fishbone-details:';
-const FIVE_WHYS_DETAILS_KEY = 'car-flow:step6:five-whys-details:';
-const CAR_INFO_KEY = 'car-flow:step6:car-info:';
+const FISHBONE_KEY = FLOW_STORAGE_KEYS.step6Fishbone;
+const FIVE_WHYS_KEY = FLOW_STORAGE_KEYS.step6FiveWhys;
+const FMEA_KEY = FLOW_STORAGE_KEYS.step6Fmea;
+const FISHBONE_DETAILS_KEY = FLOW_STORAGE_KEYS.step6FishboneDetails;
+const FIVE_WHYS_DETAILS_KEY = FLOW_STORAGE_KEYS.step6FiveWhysDetails;
+const CAR_INFO_KEY = FLOW_STORAGE_KEYS.step6CarInfo;
 
 /**
  * รายการหมวดปัญหาที่เลือกจากขั้นที่ 5 (fallback เป็นกลุ่มทั้งหมดหากยังไม่เลือก).
@@ -167,18 +110,11 @@ export function createFishboneDiagramFromItems(
 
 export function loadFishboneDiagrams(flow: FlowDetail, fallbackItems: readonly RootCauseItem[]): FishboneByGroup {
   const categories = getSelectedProblemCategories(flow);
-  let stored: FishboneByGroup = {};
-  try {
-    const raw = window.localStorage.getItem(`${FISHBONE_KEY}${flow.id}`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        stored = parsed as FishboneByGroup;
-      }
-    }
-  } catch {
-    stored = {};
-  }
+  const parsed = readStorageJson(`${FISHBONE_KEY}${flow.id}`);
+  const stored: FishboneByGroup =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as FishboneByGroup)
+      : {};
 
   const out: FishboneByGroup = {};
   for (const cat of categories) {
@@ -207,11 +143,7 @@ export function loadFishboneDiagrams(flow: FlowDetail, fallbackItems: readonly R
 }
 
 export function saveFishboneDiagrams(flowId: string, diagrams: FishboneByGroup): void {
-  try {
-    window.localStorage.setItem(`${FISHBONE_KEY}${flowId}`, JSON.stringify(diagrams));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${FISHBONE_KEY}${flowId}`, diagrams);
   emitWorkspaceChanged(flowId);
 }
 
@@ -261,32 +193,21 @@ export function createFiveWhysFromItems(flow: FlowDetail, items: readonly RootCa
 }
 
 export function loadFiveWhysState(flow: FlowDetail, fallbackItems: readonly RootCauseItem[]): FiveWhysState {
-  try {
-    const raw = window.localStorage.getItem(`${FIVE_WHYS_KEY}${flow.id}`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const rec = parsed as Record<string, unknown>;
-        if (typeof rec.problemStatement === 'string' && Array.isArray(rec.steps)) {
-          return {
-            problemStatement: rec.problemStatement,
-            steps: rec.steps as FiveWhysStepItem[],
-          };
-        }
-      }
+  const parsed = readStorageJson(`${FIVE_WHYS_KEY}${flow.id}`);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const rec = parsed as Record<string, unknown>;
+    if (typeof rec.problemStatement === 'string' && Array.isArray(rec.steps)) {
+      return {
+        problemStatement: rec.problemStatement,
+        steps: rec.steps as FiveWhysStepItem[],
+      };
     }
-  } catch {
-    // Fall back to default
   }
   return createFiveWhysFromItems(flow, fallbackItems);
 }
 
 export function saveFiveWhysState(flowId: string, state: FiveWhysState): void {
-  try {
-    window.localStorage.setItem(`${FIVE_WHYS_KEY}${flowId}`, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${FIVE_WHYS_KEY}${flowId}`, state);
   emitWorkspaceChanged(flowId);
 }
 
@@ -401,18 +322,8 @@ export function createFmeaRowsFromItems(flow: FlowDetail, items: readonly RootCa
 }
 
 export function loadFmeaRows(flow: FlowDetail, fallbackItems: readonly RootCauseItem[]): FmeaTableRow[] {
-  let baseRows: FmeaTableRow[] | null = null;
-  try {
-    const raw = window.localStorage.getItem(`${FMEA_KEY}${flow.id}`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        baseRows = parsed as FmeaTableRow[];
-      }
-    }
-  } catch {
-    baseRows = null;
-  }
+  const parsed = readStorageJson(`${FMEA_KEY}${flow.id}`);
+  let baseRows: FmeaTableRow[] | null = Array.isArray(parsed) ? (parsed as FmeaTableRow[]) : null;
 
   const step4Active = isFmeaSelectedInStep4(flow.id);
   const step4Scores = step4Active ? loadFmeaScores(flow.id) : {};
@@ -449,11 +360,7 @@ export function loadFmeaRows(flow: FlowDetail, fallbackItems: readonly RootCause
 }
 
 export function saveFmeaRows(flowId: string, rows: readonly FmeaTableRow[]): void {
-  try {
-    window.localStorage.setItem(`${FMEA_KEY}${flowId}`, JSON.stringify(rows));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${FMEA_KEY}${flowId}`, rows);
   emitWorkspaceChanged(flowId);
 }
 
@@ -548,24 +455,13 @@ export function loadFishboneDetails(
   flow: FlowDetail,
   diagrams: FishboneByGroup,
 ): CarSummaryDetailRow[] {
-  try {
-    const raw = window.localStorage.getItem(`${FISHBONE_DETAILS_KEY}${flow.id}`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed as CarSummaryDetailRow[];
-    }
-  } catch {
-    // Fall back to initial
-  }
+  const parsed = readStorageJson(`${FISHBONE_DETAILS_KEY}${flow.id}`);
+  if (Array.isArray(parsed)) return parsed as CarSummaryDetailRow[];
   return buildInitialFishboneDetails(flow, diagrams);
 }
 
 export function saveFishboneDetails(flowId: string, rows: readonly CarSummaryDetailRow[]): void {
-  try {
-    window.localStorage.setItem(`${FISHBONE_DETAILS_KEY}${flowId}`, JSON.stringify(rows));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${FISHBONE_DETAILS_KEY}${flowId}`, rows);
   emitWorkspaceChanged(flowId);
 }
 
@@ -573,24 +469,13 @@ export function loadFiveWhysDetails(
   flow: FlowDetail,
   fiveWhys: FiveWhysState,
 ): CarSummaryDetailRow[] {
-  try {
-    const raw = window.localStorage.getItem(`${FIVE_WHYS_DETAILS_KEY}${flow.id}`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed as CarSummaryDetailRow[];
-    }
-  } catch {
-    // Fall back to initial
-  }
+  const parsed = readStorageJson(`${FIVE_WHYS_DETAILS_KEY}${flow.id}`);
+  if (Array.isArray(parsed)) return parsed as CarSummaryDetailRow[];
   return buildInitialFiveWhysDetails(flow, fiveWhys);
 }
 
 export function saveFiveWhysDetails(flowId: string, rows: readonly CarSummaryDetailRow[]): void {
-  try {
-    window.localStorage.setItem(`${FIVE_WHYS_DETAILS_KEY}${flowId}`, JSON.stringify(rows));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${FIVE_WHYS_DETAILS_KEY}${flowId}`, rows);
   emitWorkspaceChanged(flowId);
 }
 
@@ -614,40 +499,29 @@ export function defaultCarInformation(flow: FlowDetail): CarInformationState {
 
 export function loadCarInformation(flow: FlowDetail): CarInformationState {
   const defaults = defaultCarInformation(flow);
-  try {
-    const raw = window.localStorage.getItem(`${CAR_INFO_KEY}${flow.id}`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const rec = parsed as Record<string, unknown>;
-        return {
-          productProjectName:
-            typeof rec.productProjectName === 'string' && rec.productProjectName.trim() !== ''
-              ? rec.productProjectName
-              : defaults.productProjectName,
-          carTopic: typeof rec.carTopic === 'string' ? rec.carTopic : '',
-          issueId: typeof rec.issueId === 'string' ? rec.issueId : '',
-          meetingDate: typeof rec.meetingDate === 'string' ? rec.meetingDate : '',
-          attendeesCount: typeof rec.attendeesCount === 'string' ? rec.attendeesCount : '',
-          durationMinutes: typeof rec.durationMinutes === 'string' ? rec.durationMinutes : '',
-          members: Array.isArray(rec.members)
-            ? (rec.members as CarTeamMemberRow[])
-            : defaults.members,
-        };
-      }
-    }
-  } catch {
-    // Fall back to defaults
+  const parsed = readStorageJson(`${CAR_INFO_KEY}${flow.id}`);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const rec = parsed as Record<string, unknown>;
+    return {
+      productProjectName:
+        typeof rec.productProjectName === 'string' && rec.productProjectName.trim() !== ''
+          ? rec.productProjectName
+          : defaults.productProjectName,
+      carTopic: typeof rec.carTopic === 'string' ? rec.carTopic : '',
+      issueId: typeof rec.issueId === 'string' ? rec.issueId : '',
+      meetingDate: typeof rec.meetingDate === 'string' ? rec.meetingDate : '',
+      attendeesCount: typeof rec.attendeesCount === 'string' ? rec.attendeesCount : '',
+      durationMinutes: typeof rec.durationMinutes === 'string' ? rec.durationMinutes : '',
+      members: Array.isArray(rec.members)
+        ? (rec.members as CarTeamMemberRow[])
+        : defaults.members,
+    };
   }
   return defaults;
 }
 
 export function saveCarInformation(flowId: string, state: CarInformationState): void {
-  try {
-    window.localStorage.setItem(`${CAR_INFO_KEY}${flowId}`, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${CAR_INFO_KEY}${flowId}`, state);
   emitWorkspaceChanged(flowId);
 }
 
@@ -655,11 +529,6 @@ export function saveCarInformation(flowId: string, state: CarInformationState): 
  * คำนวณ CAR Effort (Man-days) = (จำนวนผู้เข้าประชุม × ระยะเวลา(นาที)) / (60 × 8) ปัดทศนิยมสูงสุด 3 ตำแหน่ง.
  */
 export function calculateCarEffortManDays(attendeesCount: string, durationMinutes: string): string {
-  const people = Number(attendeesCount);
-  const mins = Number(durationMinutes);
-  if (!attendeesCount.trim() || !durationMinutes.trim() || !Number.isFinite(people) || !Number.isFinite(mins) || people <= 0 || mins <= 0) {
-    return '—';
-  }
-  const manDays = (people * mins) / 480;
-  return Number(manDays.toFixed(3)).toString();
+  const result = calculateEffortManDays(attendeesCount, durationMinutes);
+  return result === null ? '—' : Number(result).toString();
 }

@@ -4,35 +4,22 @@ import type {
   AnalysisData,
   AnalysisKind,
   ApprovalItem,
-  ApprovalType,
   AuditEntry,
   CarDetail,
   CarLevel,
-  CarListItem,
   CarStatus,
   CostType,
-  CostView,
-  Decision,
-  DuplicateCandidate,
   EvidenceInput,
   KpiCriteria,
-  LessonItem,
-  MyActionItem,
-  OrganizationalFocus,
-  Page,
   Priority,
   PriorityScore,
   ProblemCollection,
-  Project,
   SelectionView,
   SessionInfo,
   Settings,
   TransitionOption,
-  User,
   Verdict,
   WorkflowEvidence,
-  ActionAlert,
-  OnHoldItem,
 } from './types';
 
 /* ===================== Session ===================== */
@@ -56,38 +43,9 @@ export function setActor(userId: string): Promise<SessionInfo> {
   return request<SessionInfo>('/session/actor', { method: 'PUT', body: { userId } });
 }
 
-/* ===================== CAR list / create ===================== */
+/* ===================== CAR detail & mutations ===================== */
 
-/** เงื่อนไขค้นหารายการ CAR. */
-export interface CarListParams {
-  q?: string;
-  status?: CarStatus | '';
-  team?: string;
-  priority?: Priority | '';
-  ownerId?: string;
-  overdue?: boolean;
-  carLevel?: CarLevel | '';
-  projectCode?: string;
-  focusId?: string;
-  process?: string;
-  sort?: string;
-  page?: number;
-  size?: number;
-}
-
-/**
- * ค้นหารายการ CAR แบบแบ่งหน้าฝั่ง server.
- * @param params เงื่อนไข
- * @param signal ตัวยกเลิก
- * @returns หน้าผลลัพธ์
- */
-export function listCars(params: CarListParams, signal?: AbortSignal): Promise<Page<CarListItem>> {
-  // Step 1: ส่งเงื่อนไขเป็น query
-  const opts = signal ? { query: { ...params }, signal } : { query: { ...params } };
-  return request<Page<CarListItem>>('/cars', opts);
-}
-
-/** ข้อมูลสร้าง CAR. */
+/** ข้อมูลฟิลด์หลักของ CAR (ใช้ร่วมกับ InfoTab). */
 export interface CreateCarInput {
   carLevel: CarLevel | null;
   projectCode: string | null;
@@ -102,31 +60,6 @@ export interface CreateCarInput {
   relatedCarIds: string[];
   recurring: boolean;
 }
-
-/**
- * สร้าง CAR ใหม่ (สถานะร่าง).
- * @param input ข้อมูล
- * @returns รายละเอียด CAR
- */
-export function createCar(input: CreateCarInput): Promise<CarDetail> {
-  // Step 1: POST /cars
-  return request<CarDetail>('/cars', { method: 'POST', body: input });
-}
-
-/**
- * ค้นหา CAR ที่อาจซ้ำ.
- * @param name ชื่อ
- * @param description รายละเอียด
- * @param signal ตัวยกเลิก
- * @returns รายการที่คล้าย
- */
-export function findDuplicates(name: string, description: string, signal?: AbortSignal): Promise<DuplicateCandidate[]> {
-  // Step 1: GET /cars/duplicates
-  const query = { name, description };
-  return request<DuplicateCandidate[]>('/cars/duplicates', signal ? { query, signal } : { query });
-}
-
-/* ===================== CAR detail & mutations ===================== */
 
 /**
  * อ่านรายละเอียด CAR.
@@ -544,82 +477,6 @@ export function getApprovals(): Promise<ApprovalItem[]> {
   return request<ApprovalItem[]>('/approvals');
 }
 
-/**
- * ตัดสินใจรายการรออนุมัติ.
- * @param body การตัดสินใจ
- * @returns รายละเอียด CAR ล่าสุด
- */
-export function decide(body: {
-  type: ApprovalType;
-  carId: string;
-  version: number;
-  targetId: string | null;
-  decision: Decision;
-  comment: string;
-  approvedDate?: string | null;
-  evidence?: EvidenceInput[];
-}): Promise<CarDetail> {
-  // Step 1: POST /approvals/decisions
-  return request<CarDetail>('/approvals/decisions', { method: 'POST', body });
-}
-
-/**
- * งานของฉัน.
- * @returns รายการ
- */
-export function getMyActions(): Promise<MyActionItem[]> {
-  // Step 1: GET /my-actions
-  return request<MyActionItem[]>('/my-actions');
-}
-
-/**
- * การแจ้งเตือน.
- * @param all ทุกคน
- * @returns รายการ
- */
-export function getNotifications(all = false): Promise<ActionAlert[]> {
-  // Step 1: GET /notifications
-  return request<ActionAlert[]>('/notifications', { query: { all } });
-}
-
-/**
- * บทเรียน.
- * @param q คำค้น
- * @returns รายการ
- */
-export function getLessons(q: string): Promise<LessonItem[]> {
-  // Step 1: GET /lessons
-  return request<LessonItem[]>('/lessons', { query: { q } });
-}
-
-/**
- * ต้นทุนทุก CAR.
- * @returns รายการ
- */
-export function getCosts(): Promise<CostView[]> {
-  // Step 1: GET /costs
-  return request<CostView[]>('/costs');
-}
-
-/**
- * CAR ที่พักอยู่.
- * @returns รายการ
- */
-export function getOnHold(): Promise<OnHoldItem[]> {
-  // Step 1: GET /on-hold
-  return request<OnHoldItem[]>('/on-hold');
-}
-
-/**
- * ส่งออกรายงาน CSV.
- * @param type ชนิดรายงาน
- * @returns Promise เมื่อดาวน์โหลดเสร็จ
- */
-export function exportReport(type: string): Promise<void> {
-  // Step 1: ดาวน์โหลด
-  return download('/reports/export', { type }, `car-report-${type}.csv`);
-}
-
 /* ===================== การตั้งค่า ===================== */
 
 /**
@@ -629,56 +486,4 @@ export function exportReport(type: string): Promise<void> {
 export function getSettings(): Promise<Settings> {
   // Step 1: GET /settings
   return request<Settings>('/settings');
-}
-
-/**
- * แก้ไขการตั้งค่าทั่วไป.
- * @param body ฟิลด์ที่แก้ (ต้องมี version)
- * @returns การตั้งค่าล่าสุด
- */
-export function updateSettings(body: Partial<Omit<Settings, 'users' | 'projects' | 'organizationalFocus' | 'analysisMethods'>> & { version: number }): Promise<Settings> {
-  // Step 1: PUT /settings
-  return request<Settings>('/settings', { method: 'PUT', body });
-}
-
-/**
- * บันทึกผู้ใช้.
- * @param version เวอร์ชันการตั้งค่า
- * @param user ผู้ใช้
- * @returns การตั้งค่าล่าสุด
- */
-export function saveUser(version: number, user: User): Promise<Settings> {
-  // Step 1: PUT /settings/users
-  return request<Settings>('/settings/users', { method: 'PUT', body: { version, user } });
-}
-
-/**
- * บันทึกโครงการ.
- * @param version เวอร์ชันการตั้งค่า
- * @param project โครงการ
- * @returns การตั้งค่าล่าสุด
- */
-export function saveProject(version: number, project: Project): Promise<Settings> {
-  // Step 1: PUT /settings/projects
-  return request<Settings>('/settings/projects', { method: 'PUT', body: { version, project } });
-}
-
-/**
- * บันทึก Organizational Focus.
- * @param version เวอร์ชันการตั้งค่า
- * @param focus รายการ
- * @returns การตั้งค่าล่าสุด
- */
-export function saveFocus(version: number, focus: OrganizationalFocus): Promise<Settings> {
-  // Step 1: PUT /settings/organizational-focus
-  return request<Settings>('/settings/organizational-focus', { method: 'PUT', body: { version, focus } });
-}
-
-/**
- * รีเซ็ตเป็นข้อมูลตัวอย่าง (backend สำรองไฟล์ก่อน).
- * @returns ชื่อไฟล์สำรอง
- */
-export function resetSeed(): Promise<{ backup: string | null; message: string }> {
-  // Step 1: POST /seed/reset
-  return request<{ backup: string | null; message: string }>('/seed/reset', { method: 'POST' });
 }

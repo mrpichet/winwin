@@ -12,6 +12,8 @@ import {
   type RootCauseMethod,
 } from '../../../api/flowTypes';
 import { formatDateTime } from '../../../lib/date';
+import { readStorageJson, writeStorageJson } from '../../../lib/storage';
+import { FLOW_STORAGE_KEYS } from '../flowConstants';
 import { validateRootCause, type FieldErrors } from '../flowValidation';
 import { StepErrors, StepNav, useStepSave, type StepProps } from '../stepKit';
 import { emitWorkspaceChanged } from '../workspaceSyncBus';
@@ -20,6 +22,7 @@ import { CarSummaryDetailTable } from './step6/CarSummaryDetailTable';
 import { FishboneDiagramSection } from './step6/FishboneDiagramSection';
 import { FiveWhysWaterfallSection } from './step6/FiveWhysWaterfallSection';
 import { FmeaGroupedTableSection } from './step6/FmeaGroupedTableSection';
+import { Step6MethodSelector } from './step6/Step6MethodSelector';
 import {
   createFishboneDiagramFromItems,
   createFiveWhysFromItems,
@@ -84,43 +87,23 @@ const ROOT_CAUSE_METHODS: readonly RootCauseMethodOption[] = [
 ] as const;
 
 const VALID_METHODS = new Set<string>(ROOT_CAUSE_METHODS.map((m) => m.id));
-const METHODS_STORAGE_PREFIX = 'car-flow:step6:methods:';
-const META_STORAGE_PREFIX = 'car-flow:step6:meta:';
-
 function loadSelectedMethods(flowId: string, fallback: RootCauseMethod): RootCauseMethod[] {
-  try {
-    const raw = window.localStorage.getItem(`${METHODS_STORAGE_PREFIX}${flowId}`);
-    if (!raw) return [fallback];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [fallback];
-    const valid = parsed.filter((item): item is RootCauseMethod => typeof item === 'string' && VALID_METHODS.has(item));
-    return valid.length > 0 ? valid : [fallback];
-  } catch {
-    return [fallback];
-  }
+  const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.step6Methods}${flowId}`);
+  if (!Array.isArray(parsed)) return [fallback];
+  const valid = parsed.filter((item): item is RootCauseMethod => typeof item === 'string' && VALID_METHODS.has(item));
+  return valid.length > 0 ? valid : [fallback];
 }
 
 function saveSelectedMethods(flowId: string, methods: readonly RootCauseMethod[]): void {
-  try {
-    window.localStorage.setItem(`${METHODS_STORAGE_PREFIX}${flowId}`, JSON.stringify(methods));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${FLOW_STORAGE_KEYS.step6Methods}${flowId}`, methods);
   emitWorkspaceChanged(flowId);
 }
 
 function loadMetaByMethod(flow: FlowDetail): MetaByMethod {
   let stored: MetaByMethod = {};
-  try {
-    const raw = window.localStorage.getItem(`${META_STORAGE_PREFIX}${flow.id}`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        stored = parsed;
-      }
-    }
-  } catch {
-    stored = {};
+  const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.step6Meta}${flow.id}`);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    stored = parsed;
   }
 
   const rc = flow.rootCause;
@@ -139,11 +122,7 @@ function loadMetaByMethod(flow: FlowDetail): MetaByMethod {
 }
 
 function saveMetaByMethod(flowId: string, meta: MetaByMethod): void {
-  try {
-    window.localStorage.setItem(`${META_STORAGE_PREFIX}${flowId}`, JSON.stringify(meta));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(`${FLOW_STORAGE_KEYS.step6Meta}${flowId}`, meta);
   emitWorkspaceChanged(flowId);
 }
 
@@ -496,44 +475,12 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
 
       <fieldset disabled={!flow.canEdit} className="stack">
         {/* Multi-select Checkbox Cards matching Step 1 TechniqueSelector */}
-        <fieldset
-          className="technique-selector"
-          aria-describedby={errors.methods ? 'rc-methods-err' : undefined}
-          aria-invalid={errors.methods ? true : undefined}
-          data-testid="rc-method-selector"
-        >
-          <legend>วิธีวิเคราะห์สาเหตุราก — เลือกได้มากกว่า 1 วิธี *</legend>
-          <div className="technique-card-grid">
-            {ROOT_CAUSE_METHODS.map((option) => {
-              const checked = selectedMethods.includes(option.id);
-              return (
-                <label
-                  key={option.id}
-                  className={`technique-card${checked ? ' technique-card-selected' : ''}`}
-                  data-testid={`rc-method-card-${option.id}`}
-                >
-                  <input
-                    type="checkbox"
-                    data-testid={`rc-method-${option.id}`}
-                    checked={checked}
-                    onChange={() => {
-                      toggleMethod(option.id);
-                    }}
-                  />
-                  <span className="technique-card-body">
-                    <span className="technique-card-title">{option.label}</span>
-                    <span className="technique-card-desc">{option.description}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          {errors.methods && (
-            <small id="rc-methods-err" className="error-text" data-testid="rc-methods-error">
-              {errors.methods}
-            </small>
-          )}
-        </fieldset>
+        <Step6MethodSelector
+          options={ROOT_CAUSE_METHODS}
+          selected={selectedMethods}
+          error={errors.methods}
+          onToggle={toggleMethod}
+        />
 
         {flow.llmAvailable && (
           <div className="subcard stack">

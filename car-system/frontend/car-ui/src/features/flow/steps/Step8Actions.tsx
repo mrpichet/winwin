@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { saveActions } from '../../../api/flowApi';
 import { KIND_LABEL, type FlowAction } from '../../../api/flowTypes';
-import { useSession } from '../../../app/session';
 import { formatDate, todayIso } from '../../../lib/date';
 import { formatNumber } from '../../../lib/format';
 import { validateActions } from '../flowValidation';
@@ -24,11 +23,9 @@ function blank(id: string): FlowAction {
  */
 export function Step8Actions({ flow, onSaved, onBack }: StepProps) {
   // Step 1: state
-  const session = useSession();
   const [actions, setActions] = useState<FlowAction[]>(() => (flow.actions.length ? flow.actions : [blank('act-1')]));
   const [confirm, setConfirm] = useState(flow.actionsConfirmed);
   const { busy, errors, run } = useStepSave();
-  const users = session.users.filter((u) => u.active);
   const today = todayIso();
   const selectedIds = flow.selection?.groupIds ?? (flow.selection?.groupId ? [flow.selection.groupId] : []);
   const selectedGroups = selectedIds.map((id) => flow.groups.find((g) => g.id === id)).filter((g) => g !== undefined);
@@ -88,21 +85,17 @@ export function Step8Actions({ flow, onSaved, onBack }: StepProps) {
               </label>
               <label className={`field${err(i, 'ownerId') ? ' field-error' : ''}`}>
                 <span>ผู้รับผิดชอบ *</span>
-                <select
+                <input
+                  type="text"
+                  maxLength={100}
+                  placeholder="ชื่อผู้รับผิดชอบ"
                   data-testid={`action-owner-${String(i)}`}
                   value={a.ownerId}
                   aria-invalid={err(i, 'ownerId') ? true : undefined}
                   onChange={(e) => {
                     update(i, { ownerId: e.target.value });
                   }}
-                >
-                  <option value="">— เลือก —</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
+                />
                 {err(i, 'ownerId') && <small className="error-text">{err(i, 'ownerId')}</small>}
               </label>
               <label className={`field${err(i, 'dueDate') ? ' field-error' : ''}`}>
@@ -209,7 +202,7 @@ export function Step8Actions({ flow, onSaved, onBack }: StepProps) {
                 {actions.map((a) => (
                   <tr key={a.id}>
                     <td>{a.title || '-'}</td>
-                    <td>{a.ownerId ? session.userName(a.ownerId) : '-'}</td>
+                    <td>{a.ownerId || '-'}</td>
                     <td>{formatDate(a.dueDate)}</td>
                     <td>{a.causeIds.map((id) => flow.causes.find((c) => c.id === id)?.text ?? id).join(', ') || '-'}</td>
                   </tr>

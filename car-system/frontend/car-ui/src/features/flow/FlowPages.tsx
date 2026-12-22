@@ -131,20 +131,12 @@ export function FlowDatabasePage({ category }: { category: FlowCategory }) {
 }
 
 /**
- * Alias เดิมสำหรับความเข้ากันได้ย้อนหลัง (ชี้ไปที่ CAR Organization Database).
- */
-export function FlowListPage() {
-  return <FlowDatabasePage category="organization" />;
-}
-
-/**
  * หน้าสร้าง CAR Flow (ขั้นที่ 1) — รับค่า category จาก URL เพื่อตั้งค่าเริ่มต้น แล้วสร้างเสร็จไปขั้นที่ 2.
  * @returns JSX
  */
 export function NewFlowPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const { actor } = useSession();
   const [params] = useSearchParams();
   const category = parseFlowCategory(params.get('category'));
   const meta = FLOW_CATEGORIES[category];
@@ -155,13 +147,12 @@ export function NewFlowPage() {
         <Link to={meta.route}>{meta.title}</Link> / เพิ่ม CAR
       </nav>
       <h1>เพิ่ม CAR · {meta.title}</h1>
-      {!actor && <p className="banner banner-warning">โปรดเลือก &quot;ทำงานในนามของ&quot; ก่อนสร้าง</p>}
       <WorkflowStepper steps={FLOW_STEPS} current={1} completed={0} onSelect={() => undefined} />
       <Step1Scope
         key={category}
         flow={null}
         initialCategory={category}
-        canCreateOrganization={actor?.roles.some((role) => role === 'EPG' || role === 'ADMIN') ?? false}
+        canCreateOrganization={true}
         onSaved={(f) => {
           if (category === 'product_service') {
             markProductServiceFlow(f.id);

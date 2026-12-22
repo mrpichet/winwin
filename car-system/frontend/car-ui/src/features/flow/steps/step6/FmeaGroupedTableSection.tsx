@@ -1,4 +1,5 @@
-import { Link } from 'react-router';
+import { ActionProposalLinks } from '../../components/ActionProposalLinks';
+import { nextActionProposalId, rpnRiskClass } from '../../fmeaUtils';
 import type { FmeaTableRow } from './step6Storage';
 
 const SCALE_VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
@@ -10,26 +11,6 @@ export interface FmeaGroupedTableSectionProps {
   /** แสดงกลุ่มคอลัมน์ Preventive & Mitigation + Re-Calculate RPN เฉพาะเมื่อเลือก FMEA ในขั้นที่ 4 ด้วย */
   showPreventiveMitigation: boolean;
   onChange: (next: FmeaTableRow[]) => void;
-}
-
-function nextApCode(rows: readonly FmeaTableRow[]): string {
-  let max = 0;
-  for (const row of rows) {
-    for (const ap of row.actionProposals) {
-      const m = /^AP#(\d+)$/i.exec(ap.trim());
-      if (m?.[1]) {
-        const n = Number(m[1]);
-        if (n > max) max = n;
-      }
-    }
-  }
-  return `AP#${String(max + 1).padStart(2, '0')}`;
-}
-
-function rpnRiskClass(rpn: number): 'high' | 'medium' | 'low' {
-  if (rpn >= 100) return 'high';
-  if (rpn >= 40) return 'medium';
-  return 'low';
 }
 
 function parseNullableScale(raw: string): number | null {
@@ -60,7 +41,7 @@ export function FmeaGroupedTableSection({
   };
 
   const addActionProposal = (index: number) => {
-    const code = nextApCode(rows);
+    const code = nextActionProposalId(rows.map((r) => r.actionProposals));
     const current = rows[index];
     if (!current) return;
     patchRow(index, { actionProposals: [...current.actionProposals, code] });
@@ -277,44 +258,19 @@ export function FmeaGroupedTableSection({
                 {showPreventiveMitigation && (
                   <>
                     <td>
-                      <div className="fmea-ap-list">
-                        {row.actionProposals.map((ap) => (
-                          <span key={ap} className="fmea-ap-chip">
-                            <Link
-                              to={`/flows/${encodeURIComponent(flowId)}/action-proposals/${encodeURIComponent(ap)}`}
-                              className="fmea-ap-link"
-                              data-testid={`fmea-ap-link-${String(idx)}-${ap}`}
-                            >
-                              {ap}
-                            </Link>
-                            {canEdit && (
-                              <button
-                                type="button"
-                                className="fmea-ap-remove"
-                                aria-label={`ยกเลิกการผูก ${ap}`}
-                                title="ยกเลิกการผูก"
-                                onClick={() => {
-                                  removeActionProposal(idx, ap);
-                                }}
-                              >
-                                ×
-                              </button>
-                            )}
-                          </span>
-                        ))}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            className="btn-link fmea-add-ap-btn"
-                            data-testid={`fmea-add-ap-${String(idx)}`}
-                            onClick={() => {
-                              addActionProposal(idx);
-                            }}
-                          >
-                            + Add AP
-                          </button>
-                        )}
-                      </div>
+                      <ActionProposalLinks
+                        flowId={flowId}
+                        actionProposals={row.actionProposals}
+                        canEdit={canEdit}
+                        linkTestIdPrefix={`fmea-ap-link-${String(idx)}`}
+                        addTestId={`fmea-add-ap-${String(idx)}`}
+                        onAdd={() => {
+                          addActionProposal(idx);
+                        }}
+                        onRemove={(ap) => {
+                          removeActionProposal(idx, ap);
+                        }}
+                      />
                     </td>
 
                     {/* Re-Calculate RPN: Post-Mitigation Severity, Occurrence, Escaping Detection */}

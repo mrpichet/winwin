@@ -6,6 +6,8 @@ import { SessionProvider } from './app/session';
 import { ToastProvider } from './app/toast';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/flow-step6.css';
+import './styles/flow-steps.css';
 
 /**
  * จุดเริ่มต้นของ SPA: ประกอบ Router, Session และ Toast.

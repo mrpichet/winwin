@@ -319,8 +319,9 @@ public final class FlowValidator {
             }
             required(e, f + ".title", a.title(), "ชื่อมาตรการ", MAX_NAME);
             required(e, f + ".details", a.details(), "รายละเอียด", MAX_TEXT);
-            if (a.ownerId() == null || !activeUsers.contains(a.ownerId())) {
-                e.add(new FieldError(f + ".ownerId", "กรุณาเลือกผู้รับผิดชอบที่ใช้งานอยู่"));
+            if (a.ownerId() == null || a.ownerId().isBlank()
+                    || (!activeUsers.isEmpty() && !activeUsers.contains(a.ownerId()))) {
+                e.add(new FieldError(f + ".ownerId", "กรุณาระบุผู้รับผิดชอบ"));
             }
             if (a.dueDate() == null) {
                 e.add(new FieldError(f + ".dueDate", "กรุณาระบุกำหนดเสร็จ"));

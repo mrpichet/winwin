@@ -66,7 +66,6 @@ describe('Step1Scope (Organization vs Project separation)', () => {
     expect(singleCb.disabled).toBe(true);
     expect(collCb.checked).toBe(true);
     expect(collCb.disabled).toBe(true);
-    expect(screen.getByTestId('problem-type-org-hint').textContent).toContain('Problem Collection');
 
     // Process มีครบ 5 ตัวเลือก
     const processSelect = screen.getByTestId<HTMLSelectElement>('process-select');

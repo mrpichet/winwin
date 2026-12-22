@@ -2,6 +2,7 @@ package car.api.config;
 
 import car.application.flow.CarFlowService;
 import car.application.flow.FlowWorkspaceService;
+import car.application.flow.ProblemImportService;
 import car.application.port.CurrentUserService;
 import car.domain.flow.rootcause.RootCauseGenerator;
 import car.domain.flow.rootcause.RuleBasedRootCauseGenerator;
@@ -95,5 +96,10 @@ public class FlowConfig {
     @Bean
     public FlowWorkspaceService flowWorkspaceService(JpaFlowRepository flows, JpaFlowWorkspaceRepository workspaces) {
         return new FlowWorkspaceService(flows, workspaces);
+    }
+
+    @Bean
+    public ProblemImportService problemImportService(CarFlowService flows, JpaBusinessRepository repo) {
+        return new ProblemImportService(flows, repo);
     }
 }

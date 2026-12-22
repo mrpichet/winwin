@@ -11,7 +11,6 @@ import car.domain.flow.FlowProblem;
 import car.domain.flow.FlowValidator;
 import car.domain.model.Project;
 import car.domain.model.Settings;
-import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -22,7 +21,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Shared preview and confirmation path for Web and Excel Add-in imports. */
-@Service
 public class ProblemImportService {
     private static final Pattern PROBLEM_FIELD = Pattern.compile("^problems\\[(\\d+)]\\.(.+)$");
 

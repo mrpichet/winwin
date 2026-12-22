@@ -1,6 +1,6 @@
 # ER Diagram (domain model and SQL Server persistence)
 
-> สถานะปัจจุบัน: Spring Data JPA/Hibernate เป็น persistence หลัก. CAR และ Settings เก็บเป็น JSON payload ต่อ aggregate ใน `car_record` และ `car_settings`; Audit Log และ Problem Records เก็บเป็น rows; CAR Flow map กับตาราง normalized ด้านล่าง. `car_snapshot` เป็นแหล่ง import/สำรอง legacy เท่านั้น ไม่ใช่ active business store.
+> สถานะปัจจุบัน: Spring Data JPA/Hibernate เป็น persistence หลัก. โครงการเก็บในตาราง `car_project` (แทนที่ `car_settings` ใน V8/V9); Audit Log และ Problem Records เก็บเป็น rows; CAR Flow map กับตาราง normalized ด้านล่าง. `car_snapshot` เป็นแหล่ง import/สำรอง legacy เท่านั้น ไม่ใช่ active business store.
 
 แผนภาพแรกแสดง logical model และความสัมพันธ์ใน domain. การอ้างอิงข้ามชุด Flow ยังคงตรวจ business rules ใน domain (`FlowValidator`, `CarRules`) ไม่ได้สร้าง foreign key ทุกจุดในฐานข้อมูล
 
@@ -16,10 +16,11 @@ erDiagram
         long version
         json payload
     }
-    CAR_SETTINGS {
-        int id PK
-        long version
-        json payload
+    CAR_PROJECT {
+        string code PK
+        string name
+        boolean active
+        int position
     }
     CAR_AUDIT_LOG {
         string id PK

@@ -1,4 +1,5 @@
-import { Link } from 'react-router';
+import { ActionProposalLinks } from '../../components/ActionProposalLinks';
+import { nextActionProposalId } from '../../fmeaUtils';
 import type {
   CarSummaryDetailRow,
   SummaryActionLevel,
@@ -11,20 +12,6 @@ const ACTION_STATUSES: readonly { value: SummaryActionStatus; label: string }[] 
   { value: 'In Progress', label: 'In Progress (กำลังดำเนินการ)' },
   { value: 'Closed', label: 'Closed (เสร็จสิ้น)' },
 ];
-
-function nextSummaryApCode(rows: readonly CarSummaryDetailRow[]): string {
-  let max = 0;
-  for (const row of rows) {
-    for (const ap of row.actionProposals ?? []) {
-      const m = /^AP#(\d+)$/i.exec(ap.trim());
-      if (m?.[1]) {
-        const n = Number(m[1]);
-        if (n > max) max = n;
-      }
-    }
-  }
-  return `AP#${String(max + 1).padStart(2, '0')}`;
-}
 
 export interface CarSummaryDetailTableProps {
   flowId: string;
@@ -78,7 +65,7 @@ export function CarSummaryDetailTable({
   const addActionProposal = (index: number) => {
     const current = rows[index];
     if (!current) return;
-    const code = nextSummaryApCode(rows);
+    const code = nextActionProposalId(rows.map((r) => r.actionProposals));
     patchRow(index, { actionProposals: [...(current.actionProposals ?? []), code] });
   };
 
@@ -225,44 +212,19 @@ export function CarSummaryDetailTable({
                       </select>
                     </td>
                     <td>
-                      <div className="fmea-ap-list">
-                        {aps.map((ap) => (
-                          <span key={ap} className="fmea-ap-chip">
-                            <Link
-                              to={`/flows/${encodeURIComponent(flowId)}/action-proposals/${encodeURIComponent(ap)}`}
-                              className="fmea-ap-link"
-                              data-testid={`${testIdPrefix}-summary-ap-link-${String(idx)}-${ap}`}
-                            >
-                              {ap}
-                            </Link>
-                            {canEdit && (
-                              <button
-                                type="button"
-                                className="fmea-ap-remove"
-                                aria-label={`ยกเลิกการผูก ${ap}`}
-                                title="ยกเลิกการผูก"
-                                onClick={() => {
-                                  removeActionProposal(idx, ap);
-                                }}
-                              >
-                                ×
-                              </button>
-                            )}
-                          </span>
-                        ))}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            className="btn-link fmea-add-ap-btn"
-                            data-testid={`${testIdPrefix}-summary-add-ap-${String(idx)}`}
-                            onClick={() => {
-                              addActionProposal(idx);
-                            }}
-                          >
-                            + Add AP
-                          </button>
-                        )}
-                      </div>
+                      <ActionProposalLinks
+                        flowId={flowId}
+                        actionProposals={aps}
+                        canEdit={canEdit}
+                        linkTestIdPrefix={`${testIdPrefix}-summary-ap-link-${String(idx)}`}
+                        addTestId={`${testIdPrefix}-summary-add-ap-${String(idx)}`}
+                        onAdd={() => {
+                          addActionProposal(idx);
+                        }}
+                        onRemove={(ap) => {
+                          removeActionProposal(idx, ap);
+                        }}
+                      />
                     </td>
                     <td>
                       <select

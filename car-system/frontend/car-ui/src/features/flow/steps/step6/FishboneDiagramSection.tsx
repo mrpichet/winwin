@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FishboneListView } from './FishboneListView';
 import {
   type FishboneBranch,
   type FishboneByGroup,
@@ -546,60 +547,20 @@ export function FishboneDiagramSection({
                     </div>
                   </div>
                 ) : (
-                  <div className="fishbone-list-fallback" data-testid={`fishbone-list-${cat.groupId}`}>
-                    {diagram.branches.map((branch) => (
-                      <div key={branch.id} className="fishbone-list-group">
-                        <div className="fishbone-list-group-head">
-                          <strong>{branch.label}</strong>
-                          <span className="muted">{branch.causes.length} สาเหตุ</span>
-                        </div>
-                        {branch.causes.length === 0 ? (
-                          <p className="muted">ยังไม่มีสาเหตุในก้างนี้</p>
-                        ) : (
-                          <ul className="fishbone-list-items">
-                            {branch.causes.map((sub) => (
-                              <li
-                                key={sub.id}
-                                className={`fishbone-list-row${sub.highlighted ? ' is-highlighted' : ''}`}
-                              >
-                                <input
-                                  type="text"
-                                  value={sub.text}
-                                  disabled={!canEdit}
-                                  onChange={(e) => {
-                                    updateSubCause(cat.groupId, branch.id, sub.id, e.target.value);
-                                  }}
-                                />
-                                {canEdit && (
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    onClick={() => {
-                                      toggleHighlight(cat.groupId, branch.id, sub.id);
-                                    }}
-                                  >
-                                    {sub.highlighted ? 'ยกเลิกสาเหตุราก' : 'เน้นสาเหตุราก'}
-                                  </button>
-                                )}
-                                {canEdit && (
-                                  <button
-                                    type="button"
-                                    className="priority-delete-btn"
-                                    aria-label="ลบสาเหตุ"
-                                    onClick={() => {
-                                      deleteSubCause(cat.groupId, branch.id, sub.id);
-                                    }}
-                                  >
-                                    ×
-                                  </button>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                  <FishboneListView
+                    groupId={cat.groupId}
+                    diagram={diagram}
+                    canEdit={canEdit}
+                    onUpdateSubCause={(branchId, causeId, text) => {
+                      updateSubCause(cat.groupId, branchId, causeId, text);
+                    }}
+                    onToggleHighlight={(branchId, causeId) => {
+                      toggleHighlight(cat.groupId, branchId, causeId);
+                    }}
+                    onDeleteSubCause={(branchId, causeId) => {
+                      deleteSubCause(cat.groupId, branchId, causeId);
+                    }}
+                  />
                 )}
               </>
             )}

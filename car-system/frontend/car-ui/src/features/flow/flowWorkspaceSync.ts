@@ -4,6 +4,8 @@ import {
   type SelectedRcMethodDto,
   type WorkspaceSummaryDto,
 } from '../../api/flowWorkspaceApi';
+import { readStorageJson, writeStorageJson } from '../../lib/storage';
+import { FLOW_STORAGE_KEYS } from './flowConstants';
 import { subscribeWorkspaceChanged } from './workspaceSyncBus';
 import type { CarLevel } from '../../api/types';
 import {
@@ -49,35 +51,8 @@ const activeContexts = new Map<string, ActiveFlowContext>();
 const pendingTimers = new Map<string, number>();
 let hydrating = false;
 
-const STEP6_METHODS_KEY = 'car-flow:step6-methods:';
-const STEP6_META_KEY = 'car-flow:step6-meta:';
-const STEP6_FISHBONE_KEY = 'car-flow:step6:fishbone-v2:';
-const STEP6_FIVE_WHYS_KEY = 'car-flow:step6:five-whys-v2:';
-const STEP6_FMEA_KEY = 'car-flow:step6:fmea-v2:';
-const STEP6_FISHBONE_DETAILS_KEY = 'car-flow:step6:fishbone-details:';
-const STEP6_FIVE_WHYS_DETAILS_KEY = 'car-flow:step6:five-whys-details:';
-const STEP6_CAR_INFO_KEY = 'car-flow:step6:car-info:';
-
 const VALID_PROCESSES = new Set<string>(PROCESS_OPTIONS);
 const VALID_QUADRANTS = new Set<string>(['IMPLEMENT', 'CHALLENGE', 'POSSIBLE', 'KILL']);
-
-function readJson(key: string): unknown {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return null;
-  }
-}
-
-function writeJson(key: string, value: unknown): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
 
 function parseIntOrNull(value: string | undefined): number | null {
   if (!value || !value.trim()) return null;
@@ -133,8 +108,8 @@ export function hydrateWorkspaceSummaries(
       saveStep1Metadata(flow.id, nextMeta);
 
       if (summary.carMeetingDate) {
-        const existingCarInfo = readJson(`${STEP6_CAR_INFO_KEY}${flow.id}`) as CarInformationState | null;
-        writeJson(`${STEP6_CAR_INFO_KEY}${flow.id}`, {
+        const existingCarInfo = readStorageJson(`${FLOW_STORAGE_KEYS.step6CarInfo}${flow.id}`) as CarInformationState | null;
+        writeStorageJson(`${FLOW_STORAGE_KEYS.step6CarInfo}${flow.id}`, {
           productProjectName: existingCarInfo?.productProjectName ?? '',
           carTopic: existingCarInfo?.carTopic ?? '',
           issueId: existingCarInfo?.issueId ?? '',
@@ -232,12 +207,12 @@ export function hydrateFlowWorkspace(
         durationMinutes: ws.carInfo.durationMinutes !== null ? String(ws.carInfo.durationMinutes) : '',
         members: ws.carInfo.members,
       };
-      writeJson(`${STEP6_CAR_INFO_KEY}${flowId}`, carInfo);
+      writeStorageJson(`${FLOW_STORAGE_KEYS.step6CarInfo}${flowId}`, carInfo);
     }
 
     if (ws.selectedRcMethods.length > 0) {
-      writeJson(
-        `${STEP6_METHODS_KEY}${flowId}`,
+      writeStorageJson(
+        `${FLOW_STORAGE_KEYS.step6Methods}${flowId}`,
         ws.selectedRcMethods.map((m) => m.method),
       );
       const metaMap: Record<string, { generator: string; note: string | null; generatedAt: string | null }> = {};
@@ -251,7 +226,7 @@ export function hydrateFlowWorkspace(
         }
       }
       if (Object.keys(metaMap).length > 0) {
-        writeJson(`${STEP6_META_KEY}${flowId}`, metaMap);
+        writeStorageJson(`${FLOW_STORAGE_KEYS.step6Meta}${flowId}`, metaMap);
       }
     }
 
@@ -271,23 +246,23 @@ export function hydrateFlowWorkspace(
           })),
         };
       }
-      writeJson(`${STEP6_FISHBONE_KEY}${flowId}`, byGroup);
+      writeStorageJson(`${FLOW_STORAGE_KEYS.step6Fishbone}${flowId}`, byGroup);
     }
 
     if (ws.fiveWhys) {
-      writeJson(`${STEP6_FIVE_WHYS_KEY}${flowId}`, ws.fiveWhys);
+      writeStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhys}${flowId}`, ws.fiveWhys);
     }
 
     if (ws.fishboneDetails.length > 0) {
-      writeJson(`${STEP6_FISHBONE_DETAILS_KEY}${flowId}`, ws.fishboneDetails);
+      writeStorageJson(`${FLOW_STORAGE_KEYS.step6FishboneDetails}${flowId}`, ws.fishboneDetails);
     }
 
     if (ws.fiveWhysDetails.length > 0) {
-      writeJson(`${STEP6_FIVE_WHYS_DETAILS_KEY}${flowId}`, ws.fiveWhysDetails);
+      writeStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhysDetails}${flowId}`, ws.fiveWhysDetails);
     }
 
     if (ws.step6FmeaRows.length > 0) {
-      writeJson(`${STEP6_FMEA_KEY}${flowId}`, ws.step6FmeaRows);
+      writeStorageJson(`${FLOW_STORAGE_KEYS.step6Fmea}${flowId}`, ws.step6FmeaRows);
     }
   } finally {
     hydrating = false;
@@ -316,7 +291,7 @@ export function collectFlowWorkspacePayload(
   const step4FmeaScores = loadFmeaScores(flowId);
   const step4PickAssignments = loadPickAssignments(flowId);
 
-  const rawCarInfo = readJson(`${STEP6_CAR_INFO_KEY}${flowId}`) as CarInformationState | null;
+  const rawCarInfo = readStorageJson(`${FLOW_STORAGE_KEYS.step6CarInfo}${flowId}`) as CarInformationState | null;
   const carInfo = rawCarInfo
     ? {
         productProjectName: rawCarInfo.productProjectName,
@@ -329,9 +304,9 @@ export function collectFlowWorkspacePayload(
       }
     : null;
 
-  const rawMethods = (readJson(`${STEP6_METHODS_KEY}${flowId}`) as string[] | null) ?? [];
+  const rawMethods = (readStorageJson(`${FLOW_STORAGE_KEYS.step6Methods}${flowId}`) as string[] | null) ?? [];
   const rawMeta =
-    (readJson(`${STEP6_META_KEY}${flowId}`) as Record<
+    (readStorageJson(`${FLOW_STORAGE_KEYS.step6Meta}${flowId}`) as Record<
       string,
       { generator?: string; note?: string | null; generatedAt?: string | null }
     > | null) ?? {};
@@ -342,7 +317,7 @@ export function collectFlowWorkspacePayload(
     generatedAt: rawMeta[m]?.generatedAt ?? null,
   }));
 
-  const rawFishbone = readJson(`${STEP6_FISHBONE_KEY}${flowId}`) as FishboneByGroup | null;
+  const rawFishbone = readStorageJson(`${FLOW_STORAGE_KEYS.step6Fishbone}${flowId}`) as FishboneByGroup | null;
   const fishboneDiagrams = rawFishbone
     ? Object.values(rawFishbone).map((d) => ({
         groupId: d.groupId,
@@ -358,20 +333,20 @@ export function collectFlowWorkspacePayload(
       }))
     : [];
 
-  const fiveWhys = readJson(`${STEP6_FIVE_WHYS_KEY}${flowId}`) as FiveWhysState | null;
+  const fiveWhys = readStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhys}${flowId}`) as FiveWhysState | null;
   const fishboneDetails =
-    (readJson(`${STEP6_FISHBONE_DETAILS_KEY}${flowId}`) as CarSummaryDetailRow[] | null)?.map((r) => ({
+    (readStorageJson(`${FLOW_STORAGE_KEYS.step6FishboneDetails}${flowId}`) as CarSummaryDetailRow[] | null)?.map((r) => ({
       ...r,
       actionProposals: r.actionProposals ?? [],
     })) ?? [];
   const fiveWhysDetails =
-    (readJson(`${STEP6_FIVE_WHYS_DETAILS_KEY}${flowId}`) as CarSummaryDetailRow[] | null)?.map((r) => ({
+    (readStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhysDetails}${flowId}`) as CarSummaryDetailRow[] | null)?.map((r) => ({
       ...r,
       actionProposals: r.actionProposals ?? [],
     })) ?? [];
 
   const step6FmeaRows =
-    (readJson(`${STEP6_FMEA_KEY}${flowId}`) as FmeaTableRow[] | null)?.map((r) => ({
+    (readStorageJson(`${FLOW_STORAGE_KEYS.step6Fmea}${flowId}`) as FmeaTableRow[] | null)?.map((r) => ({
       id: r.id,
       groupId: r.groupId ?? null,
       processStep: r.processStep,
