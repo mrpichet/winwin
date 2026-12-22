@@ -644,17 +644,21 @@ public class CarFlowService {
     }
 
     private String nextCode(OffsetDateTime now) {
-        // Step 1: FLOW-ปี-ลำดับ (ลำดับถัดจากค่าสูงสุดของปีเดียวกัน)
-        String prefix = "FLOW-" + now.getYear() + "-";
-        int max = flows.findAllFlows().stream().map(CarFlow::code).filter(c -> c != null && c.startsWith(prefix))
+        // Step 1: CAR-ปี-ลำดับ (ลำดับถัดจากค่าสูงสุดของปีเดียวกัน รองรับรหัส FLOW- เดิมด้วย)
+        String year = String.valueOf(now.getYear());
+        String carPrefix = "CAR-" + year + "-";
+        String legacyPrefix = "FLOW-" + year + "-";
+        int max = flows.findAllFlows().stream().map(CarFlow::code)
+                .filter(c -> c != null && (c.startsWith(carPrefix) || c.startsWith(legacyPrefix)))
                 .mapToInt(c -> {
+                    String suffix = c.startsWith(carPrefix) ? c.substring(carPrefix.length()) : c.substring(legacyPrefix.length());
                     try {
-                        return Integer.parseInt(c.substring(prefix.length()));
+                        return Integer.parseInt(suffix);
                     } catch (NumberFormatException e) {
                         return 0;
                     }
                 }).max().orElse(0);
-        return prefix + String.format("%04d", max + 1);
+        return carPrefix + String.format("%04d", max + 1);
     }
 
     private List<String> projectCodes() {

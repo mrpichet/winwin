@@ -1,11 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { generateRootCause, resetRootCause, saveCauses, saveRootCause } from '../../../api/flowApi';
 import {
-  FISHBONE_LABEL,
+  formatCarCode,
   METHOD_LABEL,
   SOURCE_LABEL,
   type ConfirmedCause,
-  type FishboneCategory,
   type FlowDetail,
   type ItemSource,
   type RootCauseAnalysis,
@@ -14,7 +13,42 @@ import {
 } from '../../../api/flowTypes';
 import { formatDateTime } from '../../../lib/date';
 import { validateRootCause, type FieldErrors } from '../flowValidation';
-import { nextId, StepErrors, StepNav, useStepSave, type StepProps } from '../stepKit';
+import { StepErrors, StepNav, useStepSave, type StepProps } from '../stepKit';
+import { emitWorkspaceChanged } from '../workspaceSyncBus';
+import { CarInformationSection } from './step6/CarInformationSection';
+import { CarSummaryDetailTable } from './step6/CarSummaryDetailTable';
+import { FishboneDiagramSection } from './step6/FishboneDiagramSection';
+import { FiveWhysWaterfallSection } from './step6/FiveWhysWaterfallSection';
+import { FmeaGroupedTableSection } from './step6/FmeaGroupedTableSection';
+import {
+  createFishboneDiagramFromItems,
+  createFiveWhysFromItems,
+  createFmeaRowsFromItems,
+  fishboneDiagramsToRootCauseItems,
+  fiveWhysToRootCauseItems,
+  fmeaRowsToRootCauseItems,
+  getSelectedProblemCategories,
+  isFmeaSelectedInStep4,
+  loadCarInformation,
+  loadFishboneDetails,
+  loadFishboneDiagrams,
+  loadFiveWhysDetails,
+  loadFiveWhysState,
+  loadFmeaRows,
+  saveCarInformation,
+  saveFishboneDetails,
+  saveFishboneDiagrams,
+  saveFiveWhysDetails,
+  saveFiveWhysState,
+  saveFmeaRows,
+  syncFmeaRowsToStep4,
+  type CarInformationState,
+  type CarSummaryDetailRow,
+  type FishboneByGroup,
+  type FiveWhysState,
+  type FmeaTableRow,
+} from './step6/step6Storage';
+import { loadFmeaScores } from './step4/step4Storage';
 
 interface RootCauseMethodOption {
   id: RootCauseMethod;
@@ -22,37 +56,36 @@ interface RootCauseMethodOption {
   description: string;
 }
 
-interface MethodResultState {
+interface MethodMetaState {
   system: RootCauseItem[] | null;
-  current: RootCauseItem[];
   generator: ItemSource | null;
   note: string | null;
   generatedAt: string | null;
 }
 
-type ResultsByMethod = Partial<Record<RootCauseMethod, MethodResultState>>;
+type MetaByMethod = Partial<Record<RootCauseMethod, MethodMetaState>>;
 
 const ROOT_CAUSE_METHODS: readonly RootCauseMethodOption[] = [
   {
     id: 'FISHBONE',
     label: 'Fishbone (6M)',
-    description: 'แผนผังก้างปลาแยกสาเหตุตาม 6M (Man, Machine, Method, Material, Measurement, Environment)',
+    description: 'แผนผังก้างปลาแยกสาเหตุตาม 6M (1 แผนผังต่อ 1 หมวดปัญหาที่เลือกในขั้นที่ 5)',
   },
   {
     id: 'FIVE_WHYS',
     label: '5 Whys',
-    description: 'ตั้งคำถาม “ทำไม” ต่อเนื่องเพื่อสืบค้นถึงสาเหตุรากแท้จริง',
+    description: 'แผนภาพขั้นบันได (Stepped Chevron Waterfall) สืบค้นสาเหตุรากต่อเนื่อง',
   },
   {
     id: 'FMEA',
     label: 'FMEA',
-    description: 'Failure Mode and Effects Analysis พร้อมประเมินคะแนนความเสี่ยง (RPN)',
+    description: 'ตาราง FMEA แบบแบ่งกลุ่มหัวข้อ (Failure / Root Cause / Preventive & Mitigation) พร้อมลิงก์ AP',
   },
 ] as const;
 
 const VALID_METHODS = new Set<string>(ROOT_CAUSE_METHODS.map((m) => m.id));
 const METHODS_STORAGE_PREFIX = 'car-flow:step6:methods:';
-const RESULTS_STORAGE_PREFIX = 'car-flow:step6:results:';
+const META_STORAGE_PREFIX = 'car-flow:step6:meta:';
 
 function loadSelectedMethods(flowId: string, fallback: RootCauseMethod): RootCauseMethod[] {
   try {
@@ -71,14 +104,15 @@ function saveSelectedMethods(flowId: string, methods: readonly RootCauseMethod[]
   try {
     window.localStorage.setItem(`${METHODS_STORAGE_PREFIX}${flowId}`, JSON.stringify(methods));
   } catch {
-    // Ignore storage quota / privacy mode errors
+    // Ignore storage quota errors
   }
+  emitWorkspaceChanged(flowId);
 }
 
-function loadResultsByMethod(flow: FlowDetail): ResultsByMethod {
-  let stored: ResultsByMethod = {};
+function loadMetaByMethod(flow: FlowDetail): MetaByMethod {
+  let stored: MetaByMethod = {};
   try {
-    const raw = window.localStorage.getItem(`${RESULTS_STORAGE_PREFIX}${flow.id}`);
+    const raw = window.localStorage.getItem(`${META_STORAGE_PREFIX}${flow.id}`);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -89,14 +123,12 @@ function loadResultsByMethod(flow: FlowDetail): ResultsByMethod {
     stored = {};
   }
 
-  // Hydrate backend's current rootCause if that method isn't already in local state
   const rc = flow.rootCause;
   if (rc?.current && !stored[rc.current.method]) {
     stored = {
       ...stored,
       [rc.current.method]: {
         system: rc.system?.method === rc.current.method ? rc.system.items : null,
-        current: rc.current.items,
         generator: rc.generator,
         note: rc.note,
         generatedAt: rc.generatedAt,
@@ -106,20 +138,17 @@ function loadResultsByMethod(flow: FlowDetail): ResultsByMethod {
   return stored;
 }
 
-function saveResultsByMethod(flowId: string, results: ResultsByMethod): void {
+function saveMetaByMethod(flowId: string, meta: MetaByMethod): void {
   try {
-    window.localStorage.setItem(`${RESULTS_STORAGE_PREFIX}${flowId}`, JSON.stringify(results));
+    window.localStorage.setItem(`${META_STORAGE_PREFIX}${flowId}`, JSON.stringify(meta));
   } catch {
-    // Ignore storage quota / privacy mode errors
+    // Ignore storage quota errors
   }
+  emitWorkspaceChanged(flowId);
 }
 
 /**
- * รายการว่างของแต่ละวิธี.
- * @param method วิธี
- * @param id รหัส
- * @param level ลำดับ Why (5 Whys)
- * @returns รายการ
+ * รายการว่างของแต่ละวิธี (คง export ไว้เพื่อความเข้ากันได้กับ unit tests เดิม).
  */
 export function blankItem(method: RootCauseMethod, id: string, level: number): RootCauseItem {
   const base: RootCauseItem = {
@@ -143,10 +172,7 @@ export function blankItem(method: RootCauseMethod, id: string, level: number): R
 }
 
 /**
- * แก้ไขรายการ: รายการที่ระบบสร้างกลายเป็น USER_EDITED (backend กำหนดที่มาจริงอีกครั้งตอนบันทึก).
- * @param item รายการเดิม
- * @param patch ค่าที่เปลี่ยน
- * @returns รายการใหม่
+ * แก้ไขรายการ (คง export ไว้เพื่อความเข้ากันได้กับ unit tests เดิม).
  */
 export function editItem(item: RootCauseItem, patch: Partial<RootCauseItem>): RootCauseItem {
   const source = item.source === 'SYSTEM_RULE' || item.source === 'SYSTEM_LLM' ? 'USER_EDITED' : item.source;
@@ -160,9 +186,6 @@ function extractCauseText(method: RootCauseMethod, item: RootCauseItem): string 
   return (item.cause || item.failureMode || '').trim();
 }
 
-/**
- * รวบรวม ConfirmedCause จากทุกวิธีที่เลือกในขั้นที่ 6 เพื่อให้ backend ผ่านกติกาสำหรับขั้นมาตรการแก้ไขได้ทันที.
- */
 function buildAutoConfirmedCauses(
   savedFlow: FlowDetail,
   analyses: readonly RootCauseAnalysis[],
@@ -214,45 +237,135 @@ function buildAutoConfirmedCauses(
 }
 
 /**
- * ขั้นที่ 6: วิเคราะห์สาเหตุราก — เลือกได้หลายวิธีแบบ Checkbox Cards, กดสร้างทั้งหมดในคลิกเดียว และแสดงผลทุกวิธีพร้อมกันแบบ Stacked Cards.
- * @param props ข้อมูลขั้น
- * @returns JSX
+ * ขั้นที่ 6: วิเคราะห์สาเหตุราก — Fishbone (6M) Visual Diagram, 5 Whys Chevron Waterfall, และ FMEA Grouped Table.
  */
 export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
   const fallbackMethod: RootCauseMethod = flow.rootCause?.current?.method ?? 'FISHBONE';
+  const categories = useMemo(() => getSelectedProblemCategories(flow), [flow]);
+
+  const backendItemsFor = (m: RootCauseMethod) =>
+    flow.rootCause?.current?.method === m ? flow.rootCause.current.items : [];
 
   const [selectedMethods, setSelectedMethods] = useState<RootCauseMethod[]>(() =>
     loadSelectedMethods(flow.id, fallbackMethod),
   );
-  const [resultsByMethod, setResultsByMethod] = useState<ResultsByMethod>(() => loadResultsByMethod(flow));
+  const [activeTab, setActiveTab] = useState<RootCauseMethod>(() => selectedMethods[0] ?? fallbackMethod);
+  const [metaByMethod, setMetaByMethod] = useState<MetaByMethod>(() => loadMetaByMethod(flow));
+  const [carInfo, setCarInfo] = useState<CarInformationState>(() => loadCarInformation(flow));
+  const [fishboneDiagrams, setFishboneDiagrams] = useState<FishboneByGroup>(() =>
+    loadFishboneDiagrams(flow, backendItemsFor('FISHBONE')),
+  );
+  const [fishboneDetails, setFishboneDetails] = useState<CarSummaryDetailRow[]>(() =>
+    loadFishboneDetails(flow, fishboneDiagrams),
+  );
+  const [fiveWhysState, setFiveWhysState] = useState<FiveWhysState>(() =>
+    loadFiveWhysState(flow, backendItemsFor('FIVE_WHYS')),
+  );
+  const [fiveWhysDetails, setFiveWhysDetails] = useState<CarSummaryDetailRow[]>(() =>
+    loadFiveWhysDetails(flow, fiveWhysState),
+  );
+  const [fmeaRows, setFmeaRows] = useState<FmeaTableRow[]>(() =>
+    loadFmeaRows(flow, backendItemsFor('FMEA')),
+  );
   const [useLlm, setUseLlm] = useState(false);
   const [consent, setConsent] = useState(false);
   const { busy, errors, run } = useStepSave();
+
+  const effectiveTab: RootCauseMethod | null =
+    selectedMethods.length === 0
+      ? null
+      : selectedMethods.includes(activeTab)
+        ? activeTab
+        : (selectedMethods[0] ?? null);
+
+  const fmeaSelectedInStep4 = useMemo(() => isFmeaSelectedInStep4(flow.id), [flow.id]);
+  const fmeaSyncedFromStep4 = useMemo(
+    () => fmeaSelectedInStep4 && Object.keys(loadFmeaScores(flow.id)).length > 0,
+    [flow.id, fmeaSelectedInStep4],
+  );
+  const defaultSummaryLevel = flow.level === 'ORGANIZATION' ? 'Organization' : 'Project';
 
   const toggleMethod = (id: RootCauseMethod) => {
     setSelectedMethods((prev) => {
       const next = prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id];
       saveSelectedMethods(flow.id, next);
+      if (next.length > 0 && !next.includes(activeTab)) {
+        const first = next[0];
+        if (first) setActiveTab(first);
+      }
       return next;
     });
   };
 
-  const setMethodItems = (method: RootCauseMethod, items: RootCauseItem[]) => {
-    setResultsByMethod((prev) => {
-      const existing = prev[method];
-      const next: ResultsByMethod = {
-        ...prev,
-        [method]: {
-          system: existing?.system ?? null,
-          current: items,
-          generator: existing?.generator ?? null,
-          note: existing?.note ?? null,
-          generatedAt: existing?.generatedAt ?? null,
-        },
-      };
-      saveResultsByMethod(flow.id, next);
-      return next;
-    });
+  const updateCarInfo = (next: CarInformationState) => {
+    setCarInfo(next);
+    saveCarInformation(flow.id, next);
+  };
+
+  const updateFishbone = (next: FishboneByGroup) => {
+    setFishboneDiagrams(next);
+    saveFishboneDiagrams(flow.id, next);
+  };
+
+  const updateFishboneDetails = (next: CarSummaryDetailRow[]) => {
+    setFishboneDetails(next);
+    saveFishboneDetails(flow.id, next);
+  };
+
+  const updateFiveWhys = (next: FiveWhysState) => {
+    setFiveWhysState(next);
+    saveFiveWhysState(flow.id, next);
+  };
+
+  const updateFiveWhysDetails = (next: CarSummaryDetailRow[]) => {
+    setFiveWhysDetails(next);
+    saveFiveWhysDetails(flow.id, next);
+  };
+
+  const updateFmea = (next: FmeaTableRow[]) => {
+    setFmeaRows(next);
+    saveFmeaRows(flow.id, next);
+    syncFmeaRowsToStep4(flow, next);
+  };
+
+  const addFmeaRow = () => {
+    const nextNum = String(fmeaRows.length + 1).padStart(2, '0');
+    const matchedCat = categories[fmeaRows.length % Math.max(1, categories.length)];
+    const step4Entry =
+      matchedCat && isFmeaSelectedInStep4(flow.id) ? loadFmeaScores(flow.id)[matchedCat.groupId] : undefined;
+    updateFmea([
+      ...fmeaRows,
+      {
+        id: `fmea-${String(Date.now())}-${nextNum}`,
+        groupId: matchedCat?.groupId,
+        processStep: matchedCat?.name ?? flow.title,
+        failureMode: '',
+        effect: '',
+        severity: step4Entry?.severity ?? 5,
+        cause: '',
+        occurrence: step4Entry?.occurrence ?? 5,
+        detection: step4Entry?.detection ?? 5,
+        actionProposals: [],
+      },
+    ]);
+  };
+
+  const applyGeneratedItems = (
+    method: RootCauseMethod,
+    items: readonly RootCauseItem[],
+    nextFishbone: FishboneByGroup,
+    nextFiveWhys: { value: FiveWhysState },
+    nextFmea: { value: FmeaTableRow[] },
+  ) => {
+    if (method === 'FISHBONE') {
+      for (const cat of categories) {
+        nextFishbone[cat.groupId] = createFishboneDiagramFromItems(cat.groupId, cat.name, items);
+      }
+    } else if (method === 'FIVE_WHYS') {
+      nextFiveWhys.value = createFiveWhysFromItems(flow, items);
+    } else {
+      nextFmea.value = createFmeaRowsFromItems(flow, items);
+    }
   };
 
   const generateAll = async () => {
@@ -266,64 +379,74 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
 
     const outcome = await run(check, async () => {
       let latestFlow = flow;
-      const updatedMap: ResultsByMethod = { ...resultsByMethod };
+      const updatedMeta: MetaByMethod = { ...metaByMethod };
+      const nextFishbone: FishboneByGroup = { ...fishboneDiagrams };
+      const nextFiveWhys = { value: fiveWhysState };
+      const nextFmea = { value: fmeaRows };
 
       for (const method of selectedMethods) {
         latestFlow = await generateRootCause(latestFlow.id, latestFlow.version, method, useLlm, consent);
         const rc = latestFlow.rootCause;
         if (rc?.current) {
-          updatedMap[method] = {
-            system: rc.system?.items ?? rc.current.items,
-            current: rc.current.items,
+          const items = rc.current.items;
+          updatedMeta[method] = {
+            system: rc.system?.items ?? items,
             generator: rc.generator,
             note: rc.note,
             generatedAt: rc.generatedAt,
           };
+          applyGeneratedItems(method, items, nextFishbone, nextFiveWhys, nextFmea);
         }
       }
-      return { latestFlow, updatedMap };
+      return { latestFlow, updatedMeta, nextFishbone, nextFiveWhys: nextFiveWhys.value, nextFmea: nextFmea.value };
     });
 
     if (outcome) {
-      setResultsByMethod(outcome.updatedMap);
-      saveResultsByMethod(outcome.latestFlow.id, outcome.updatedMap);
+      setMetaByMethod(outcome.updatedMeta);
+      saveMetaByMethod(outcome.latestFlow.id, outcome.updatedMeta);
+      updateFishbone(outcome.nextFishbone);
+      updateFiveWhys(outcome.nextFiveWhys);
+      updateFmea(outcome.nextFmea);
       onSaved(outcome.latestFlow, false);
     }
   };
 
-  const hasAnySystem = selectedMethods.some((m) => (resultsByMethod[m]?.system?.length ?? 0) > 0) || Boolean(flow.rootCause?.system);
+  const hasAnySystem =
+    selectedMethods.some((m) => (metaByMethod[m]?.system?.length ?? 0) > 0) || Boolean(flow.rootCause?.system);
 
   const resetAll = async () => {
-    const nextMap: ResultsByMethod = { ...resultsByMethod };
+    const nextFishbone: FishboneByGroup = { ...fishboneDiagrams };
+    const nextFiveWhys = { value: fiveWhysState };
+    const nextFmea = { value: fmeaRows };
+
     for (const method of selectedMethods) {
-      const state = nextMap[method];
-      if (state?.system) {
-        nextMap[method] = { ...state, current: [...state.system] };
+      const sysItems = metaByMethod[method]?.system;
+      if (sysItems) {
+        applyGeneratedItems(method, sysItems, nextFishbone, nextFiveWhys, nextFmea);
       }
     }
 
     if (flow.rootCause?.system) {
       const saved = await run({}, () => resetRootCause(flow.id, flow.version));
-      if (saved) {
-        const rc = saved.rootCause;
-        if (rc?.current) {
-          nextMap[rc.current.method] = {
-            system: rc.system?.items ?? rc.current.items,
-            current: rc.current.items,
-            generator: rc.generator,
-            note: rc.note,
-            generatedAt: rc.generatedAt,
-          };
-        }
-        setResultsByMethod(nextMap);
-        saveResultsByMethod(saved.id, nextMap);
+      if (saved?.rootCause?.current) {
+        applyGeneratedItems(
+          saved.rootCause.current.method,
+          saved.rootCause.current.items,
+          nextFishbone,
+          nextFiveWhys,
+          nextFmea,
+        );
+        updateFishbone(nextFishbone);
+        updateFiveWhys(nextFiveWhys.value);
+        updateFmea(nextFmea.value);
         onSaved(saved, false);
       }
       return;
     }
 
-    setResultsByMethod(nextMap);
-    saveResultsByMethod(flow.id, nextMap);
+    updateFishbone(nextFishbone);
+    updateFiveWhys(nextFiveWhys.value);
+    updateFmea(nextFmea.value);
   };
 
   const submit = async () => {
@@ -333,11 +456,13 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
     }
 
     const analyses: RootCauseAnalysis[] = selectedMethods.map((method) => {
-      const items = resultsByMethod[method]?.current ?? [];
-      return {
-        method,
-        items: items.map((it, i) => (method === 'FIVE_WHYS' ? { ...it, level: i + 1 } : it)),
-      };
+      if (method === 'FISHBONE') {
+        return { method, items: fishboneDiagramsToRootCauseItems(fishboneDiagrams) };
+      }
+      if (method === 'FIVE_WHYS') {
+        return { method, items: fiveWhysToRootCauseItems(fiveWhysState) };
+      }
+      return { method, items: fmeaRowsToRootCauseItems(fmeaRows) };
     });
 
     for (const analysis of analyses) {
@@ -357,91 +482,11 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
 
     if (saved) {
       saveSelectedMethods(saved.id, selectedMethods);
-      saveResultsByMethod(saved.id, resultsByMethod);
+      saveFishboneDiagrams(saved.id, fishboneDiagrams);
+      saveFiveWhysState(saved.id, fiveWhysState);
+      saveFmeaRows(saved.id, fmeaRows);
       onSaved(saved, true);
     }
-  };
-
-  const addItemForMethod = (method: RootCauseMethod) => {
-    const items = resultsByMethod[method]?.current ?? [];
-    setMethodItems(method, [
-      ...items,
-      blankItem(method, nextId(`rc-${method.toLowerCase()}-u`, items.map((i) => i.id)), items.length + 1),
-    ]);
-  };
-
-  const patchItemForMethod = (method: RootCauseMethod, index: number, patch: Partial<RootCauseItem>) => {
-    const items = resultsByMethod[method]?.current ?? [];
-    setMethodItems(
-      method,
-      items.map((it, j) => (j === index ? editItem(it, patch) : it)),
-    );
-  };
-
-  const removeItemForMethod = (method: RootCauseMethod, index: number) => {
-    const items = resultsByMethod[method]?.current ?? [];
-    setMethodItems(
-      method,
-      items.filter((_, j) => j !== index),
-    );
-  };
-
-  const methodErr = (method: RootCauseMethod, i: number, k: string) =>
-    errors[`${method}.items[${String(i)}].${k}`];
-
-  const renderTextField = (
-    method: RootCauseMethod,
-    i: number,
-    it: RootCauseItem,
-    k: 'cause' | 'question' | 'answer' | 'failureMode' | 'effect',
-    label: string,
-  ) => {
-    const e = methodErr(method, i, k);
-    return (
-      <label className={`field${e ? ' field-error' : ''}`}>
-        <span>{label}</span>
-        <textarea
-          data-testid={`rc-${method}-${k}-${String(i)}`}
-          rows={3}
-          value={it[k] ?? ''}
-          maxLength={500}
-          aria-invalid={e ? true : undefined}
-          onChange={(ev) => {
-            patchItemForMethod(method, i, { [k]: ev.target.value });
-          }}
-        />
-        {e && <small className="error-text">{e}</small>}
-      </label>
-    );
-  };
-
-  const renderScoreField = (
-    method: RootCauseMethod,
-    i: number,
-    it: RootCauseItem,
-    k: 'severity' | 'occurrence' | 'detection',
-    label: string,
-  ) => {
-    const e = methodErr(method, i, k);
-    return (
-      <label className={`field${e ? ' field-error' : ''}`}>
-        <span>{label} (1–10)</span>
-        <input
-          type="number"
-          min={1}
-          max={10}
-          step={1}
-          className="cell-input num"
-          data-testid={`rc-${method}-${k}-${String(i)}`}
-          value={it[k] ?? ''}
-          aria-invalid={e ? true : undefined}
-          onChange={(ev) => {
-            patchItemForMethod(method, i, { [k]: ev.target.value === '' ? null : Number(ev.target.value) });
-          }}
-        />
-        {e && <small className="error-text">{e}</small>}
-      </label>
-    );
   };
 
   return (
@@ -547,143 +592,166 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
           </button>
         </div>
 
-        {/* Stacked Output Sections for All Selected Methods */}
-        {selectedMethods.length === 0 ? (
+        {/* CAR Information & CAR Team Member Header (shared above all 3 methods) */}
+        <CarInformationSection state={carInfo} canEdit={flow.canEdit} onChange={updateCarInfo} />
+
+        {/* Tabbed Output Area for Selected Methods */}
+        {selectedMethods.length === 0 || !effectiveTab ? (
           <p className="banner banner-warning" data-testid="rc-no-methods">
             กรุณาเลือกวิธีวิเคราะห์สาเหตุรากอย่างน้อย 1 วิธีด้านบน
           </p>
         ) : (
           <div className="stack technique-outputs" data-testid="rc-method-outputs">
-            {selectedMethods.map((method) => {
-              const state = resultsByMethod[method];
-              const items = state?.current ?? [];
-              const sectionError = errors[`${method}.items`];
+            <div className="rc-tab-bar" role="tablist" aria-label="แท็บผลวิเคราะห์สาเหตุราก" data-testid="rc-output-tabs">
+              {selectedMethods.map((method) => {
+                const isActive = effectiveTab === method;
+                const countLabel =
+                  method === 'FISHBONE'
+                    ? `${String(categories.length)} แผนผัง`
+                    : method === 'FIVE_WHYS'
+                      ? `${String(fiveWhysState.steps.length)} ขั้น`
+                      : `${String(fmeaRows.length)} รายการ`;
+                return (
+                  <button
+                    key={method}
+                    type="button"
+                    role="tab"
+                    id={`rc-tab-${method}`}
+                    aria-selected={isActive}
+                    aria-controls={`rc-panel-${method}`}
+                    className={`rc-tab-btn${isActive ? ' rc-tab-btn-active' : ''}`}
+                    data-testid={`rc-tab-${method}`}
+                    onClick={() => {
+                      setActiveTab(method);
+                    }}
+                  >
+                    <span>{METHOD_LABEL[method]}</span>
+                    <span className="rc-tab-count">{countLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(() => {
+              const method = effectiveTab;
+              const meta = metaByMethod[method];
+              const sectionErrors = Object.entries(errors)
+                .filter(([k]) => k.startsWith(`${method}.`))
+                .map(([, msg]) => msg);
+
+              const badgeText =
+                method === 'FISHBONE'
+                  ? `${String(categories.length)} แผนผัง`
+                  : method === 'FIVE_WHYS'
+                    ? `${String(fiveWhysState.steps.length)} ขั้น`
+                    : `${String(fmeaRows.length)} รายการ`;
 
               return (
                 <section
                   key={method}
+                  id={`rc-panel-${method}`}
+                  role="tabpanel"
+                  aria-labelledby={`rc-tab-${method}`}
                   className="card technique-output-card"
-                  aria-labelledby={`rc-sec-${method}`}
                   data-testid={`rc-output-${method}`}
                 >
                   <header className="technique-output-head">
                     <div>
                       <h3 id={`rc-sec-${method}`}>{METHOD_LABEL[method]}</h3>
                       <p className="muted">
-                        {state?.generatedAt
-                          ? `สร้างโดย ${state.generator ? SOURCE_LABEL[state.generator] : 'ระบบ'} เมื่อ ${formatDateTime(state.generatedAt)}`
-                          : 'ยังไม่ได้สร้างอัตโนมัติ — กด “ให้ระบบสร้างทั้งหมด” หรือเพิ่มรายการเอง'}
+                        {meta?.generatedAt
+                          ? `สร้างโดย ${meta.generator ? SOURCE_LABEL[meta.generator] : 'ระบบ'} เมื่อ ${formatDateTime(meta.generatedAt)}`
+                          : 'คลิกแก้ไขข้อความบนแผนภาพหรือตารางได้โดยตรง หรือกด “ให้ระบบสร้างทั้งหมด”'}
                       </p>
                     </div>
                     <div className="button-row">
-                      <span className="technique-badge">{items.length} รายการ</span>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        data-testid={`rc-add-${method}`}
-                        onClick={() => {
-                          addItemForMethod(method);
-                        }}
-                      >
-                        + เพิ่มรายการ
-                      </button>
+                      {method === 'FMEA' && fmeaSyncedFromStep4 && (
+                        <span className="pill pill-system" data-testid="fmea-step4-sync-badge">
+                          เชื่อมข้อมูล S, O, D จากขั้นที่ 4
+                        </span>
+                      )}
+                      <span className="technique-badge">{badgeText}</span>
+                      {method === 'FMEA' && flow.canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          data-testid="rc-add-FMEA"
+                          onClick={addFmeaRow}
+                        >
+                          + เพิ่มรายการ
+                        </button>
+                      )}
                     </div>
                   </header>
 
-                  {state?.note && (
+                  {meta?.note && (
                     <p className="hint" data-testid={`rc-note-${method}`}>
-                      {state.note}
+                      {meta.note}
                     </p>
                   )}
 
-                  {sectionError && (
-                    <p className="banner banner-danger" role="alert">
-                      {sectionError}
-                    </p>
+                  {sectionErrors.length > 0 && (
+                    <div className="banner banner-danger" role="alert">
+                      <ul className="inline-list">
+                        {sectionErrors.slice(0, 3).map((msg, idx) => (
+                          <li key={idx}>{msg}</li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
 
-                  {items.length === 0 ? (
-                    <p className="muted" data-testid={`rc-empty-${method}`}>
-                      ยังไม่มีรายการสำหรับ {METHOD_LABEL[method]} — กด “ให้ระบบสร้างทั้งหมด” ด้านบน หรือ “+ เพิ่มรายการ”
-                    </p>
-                  ) : (
-                    <ol className="stack" data-testid={`rc-items-${method}`}>
-                      {items.map((it, i) => (
-                        <li
-                          key={it.id}
-                          className={`rc-item rc-item-${method.toLowerCase()}`}
-                          data-testid={`rc-item-${method}-${String(i)}`}
-                        >
-                          <div className="rc-meta">
-                            <span>
-                              {method === 'FIVE_WHYS' ? `Why ${String(i + 1)}` : `#${String(i + 1)}`}{' '}
-                              <span className="pill">
-                                {it.source ? SOURCE_LABEL[it.source] : '-'}
-                              </span>
-                              {method === 'FMEA' && <span className="pill"> RPN {it.rpn ?? '-'}</span>}
-                            </span>
-                            <button
-                              type="button"
-                              className="btn btn-link"
-                              data-testid={`rc-delete-${method}-${String(i)}`}
-                              aria-label={`ลบรายการที่ ${String(i + 1)} ของ ${METHOD_LABEL[method]}`}
-                              onClick={() => {
-                                removeItemForMethod(method, i);
-                              }}
-                            >
-                              ลบ
-                            </button>
-                          </div>
+                  {method === 'FISHBONE' && (
+                    <div className="stack">
+                      <FishboneDiagramSection
+                        flowCode={formatCarCode(flow.code)}
+                        categories={categories}
+                        diagrams={fishboneDiagrams}
+                        canEdit={flow.canEdit}
+                        onChange={updateFishbone}
+                      />
+                      <CarSummaryDetailTable
+                        flowId={flow.id}
+                        testIdPrefix="fishbone"
+                        defaultTopic={categories[0]?.name ?? flow.title}
+                        defaultActionLevel={defaultSummaryLevel}
+                        rows={fishboneDetails}
+                        canEdit={flow.canEdit}
+                        onChange={updateFishboneDetails}
+                      />
+                    </div>
+                  )}
 
-                          {method === 'FISHBONE' && (
-                            <>
-                              <label className={`field${methodErr(method, i, 'category') ? ' field-error' : ''}`}>
-                                <span>กิ่ง 6M</span>
-                                <select
-                                  data-testid={`rc-${method}-category-${String(i)}`}
-                                  value={it.category ?? ''}
-                                  onChange={(e) => {
-                                    patchItemForMethod(method, i, {
-                                      category: (e.target.value || null) as FishboneCategory | null,
-                                    });
-                                  }}
-                                >
-                                  <option value="">—</option>
-                                  {(Object.keys(FISHBONE_LABEL) as FishboneCategory[]).map((c) => (
-                                    <option key={c} value={c}>
-                                      {FISHBONE_LABEL[c]}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                              {renderTextField(method, i, it, 'cause', 'สาเหตุ')}
-                            </>
-                          )}
+                  {method === 'FIVE_WHYS' && (
+                    <div className="stack">
+                      <FiveWhysWaterfallSection
+                        state={fiveWhysState}
+                        canEdit={flow.canEdit}
+                        onChange={updateFiveWhys}
+                      />
+                      <CarSummaryDetailTable
+                        flowId={flow.id}
+                        testIdPrefix="five-whys"
+                        defaultTopic={fiveWhysState.problemStatement || flow.title}
+                        defaultActionLevel={defaultSummaryLevel}
+                        rows={fiveWhysDetails}
+                        canEdit={flow.canEdit}
+                        onChange={updateFiveWhysDetails}
+                      />
+                    </div>
+                  )}
 
-                          {method === 'FIVE_WHYS' && (
-                            <>
-                              {renderTextField(method, i, it, 'question', 'คำถาม (ทำไม?)')}
-                              {renderTextField(method, i, it, 'answer', 'คำตอบ')}
-                            </>
-                          )}
-
-                          {method === 'FMEA' && (
-                            <>
-                              {renderTextField(method, i, it, 'failureMode', 'รูปแบบความล้มเหลว')}
-                              {renderTextField(method, i, it, 'effect', 'ผลกระทบ')}
-                              {renderTextField(method, i, it, 'cause', 'สาเหตุ')}
-                              {renderScoreField(method, i, it, 'severity', 'S')}
-                              {renderScoreField(method, i, it, 'occurrence', 'O')}
-                              {renderScoreField(method, i, it, 'detection', 'D')}
-                            </>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
+                  {method === 'FMEA' && (
+                    <FmeaGroupedTableSection
+                      flowId={flow.id}
+                      rows={fmeaRows}
+                      canEdit={flow.canEdit}
+                      showPreventiveMitigation={fmeaSelectedInStep4}
+                      onChange={updateFmea}
+                    />
                   )}
                 </section>
               );
-            })}
+            })()}
           </div>
         )}
       </fieldset>

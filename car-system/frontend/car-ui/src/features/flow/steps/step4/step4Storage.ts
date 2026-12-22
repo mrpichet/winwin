@@ -1,4 +1,5 @@
 import { isAnalysisTechnique, type AnalysisTechnique } from '../../analysisTechniques';
+import { emitWorkspaceChanged } from '../../workspaceSyncBus';
 
 /**
  * จัดเก็บข้อมูลอินพุตของผู้ใช้ในขั้นที่ 4 (FMEA S/O/D, Pick chart quadrant และเทคนิคหลักที่เลือก) แยกตาม flowId
@@ -72,6 +73,7 @@ export function saveFmeaScores(flowId: string, scores: FmeaScoresMap): void {
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+  emitWorkspaceChanged(flowId);
 }
 
 export function loadPickAssignments(flowId: string): PickAssignmentsMap {
@@ -98,6 +100,7 @@ export function savePickAssignments(flowId: string, assignments: PickAssignments
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+  emitWorkspaceChanged(flowId);
 }
 
 export function loadPrimaryTechnique(flowId: string): AnalysisTechnique | null {
@@ -120,4 +123,5 @@ export function savePrimaryTechnique(flowId: string, technique: AnalysisTechniqu
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+  emitWorkspaceChanged(flowId);
 }

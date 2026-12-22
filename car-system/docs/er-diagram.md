@@ -44,6 +44,17 @@ erDiagram
     CAR_FLOW {
         string id PK
         string code UK
+        string category_type "ORGANIZATION / PROJECT / PRODUCT_SERVICE"
+        string problem_type "SINGLE_PROBLEM / PROBLEM_COLLECTION"
+        string process_code "WIP-SE / WIP-PM / WIP-MAS / WIP-PR / WIP-PPQA"
+        date period_from
+        date period_to
+        string primary_technique
+        string car_topic
+        string issue_id
+        date car_meeting_date
+        int meeting_attendees
+        int meeting_duration_minutes
         long version
         datetime created_at
         datetime updated_at
@@ -59,7 +70,23 @@ erDiagram
     }
 ```
 
-CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM`, `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, and `FLOW_HYPOTHESIS_CONFIG`.
+CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM`, `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, `FLOW_HYPOTHESIS_CONFIG`, และตารางเชิงสัมพันธ์เพิ่มเติม (V7): `FLOW_SELECTED_TECHNIQUE`, `FLOW_STEP4_FMEA`, `FLOW_STEP4_PICK_CHART`, `FLOW_TEAM_MEMBER`, `FLOW_SELECTED_RC_METHOD`, `FLOW_FISHBONE_DIAGRAM`, `FLOW_FISHBONE_BRANCH`, `FLOW_FISHBONE_CAUSE`, `FLOW_FIVE_WHYS_STEP`, `FLOW_RC_SUMMARY_DETAIL`, `FLOW_STEP6_FMEA`, `FLOW_ACTION_PROPOSAL`.
+
+```mermaid
+erDiagram
+    CAR_FLOW ||--o{ FLOW_SELECTED_TECHNIQUE : "Step 1 multi-select"
+    CAR_FLOW ||--o{ FLOW_STEP4_FMEA : "Step 4 FMEA S/O/D/RPN"
+    CAR_FLOW ||--o{ FLOW_STEP4_PICK_CHART : "Step 4 Pick 2x2"
+    CAR_FLOW ||--o{ FLOW_TEAM_MEMBER : "Step 6 CAR Team"
+    CAR_FLOW ||--o{ FLOW_SELECTED_RC_METHOD : "Step 6 RC methods"
+    CAR_FLOW ||--o{ FLOW_FISHBONE_DIAGRAM : "Step 6 Fishbone per group"
+    FLOW_FISHBONE_DIAGRAM ||--o{ FLOW_FISHBONE_BRANCH : branches
+    FLOW_FISHBONE_BRANCH ||--o{ FLOW_FISHBONE_CAUSE : causes
+    CAR_FLOW ||--o{ FLOW_FIVE_WHYS_STEP : "Step 6 5 Whys"
+    CAR_FLOW ||--o{ FLOW_RC_SUMMARY_DETAIL : "Step 6 Summary table"
+    CAR_FLOW ||--o{ FLOW_STEP6_FMEA : "Step 6 FMEA + Recalc RPN"
+    CAR_FLOW ||--o{ FLOW_ACTION_PROPOSAL : "Action Proposals (AP#XX)"
+```
 
 ```mermaid
 erDiagram

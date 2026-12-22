@@ -300,6 +300,21 @@ export function toUiCompletedStep(backendCompletedStep: number): number {
   return Math.min(8, backendCompletedStep - 1);
 }
 
+/**
+ * จัดรูปแบบรหัส CAR ให้ใช้ prefix "CAR-" เสมอ (แปลงรหัส FLOW- เดิมเป็น CAR- สำหรับการแสดงผล).
+ */
+export function formatCarCode(code: string): string {
+  return code.replace(/^FLOW-/i, 'CAR-');
+}
+
+/**
+ * ตัดคำว่า "โครงการ" ออกจากข้อความขอบเขต เพื่อแสดงเฉพาะรหัสโครงการในคอลัมน์ Project Code.
+ */
+export function formatProjectCodesLabel(scopeLabel: string): string {
+  const cleaned = scopeLabel.replace(/^โครงการ\s*/u, '').trim();
+  return cleaned || '—';
+}
+
 /** ป้ายกิ่ง 6M */
 export const FISHBONE_LABEL: Record<FishboneCategory, string> = {
   MAN: 'คน (Man)',

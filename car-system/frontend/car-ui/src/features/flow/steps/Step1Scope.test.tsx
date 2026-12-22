@@ -72,6 +72,14 @@ describe('Step1Scope (Organization vs Project separation)', () => {
     const processSelect = screen.getByTestId<HTMLSelectElement>('process-select');
     const optionValues = Array.from(processSelect.options).map((o) => o.value);
     expect(optionValues).toEqual(['', 'WIP-SE', 'WIP-PM', 'WIP-MAS', 'WIP-PR', 'WIP-PPQA']);
+
+    // Period: Date to ห้ามน้อยกว่า Date from
+    fireEvent.change(screen.getByTestId('period-from'), { target: { value: '2026-06-15' } });
+    fireEvent.change(screen.getByTestId('period-to'), { target: { value: '2026-06-01' } });
+    expect(screen.getByText('Date to ต้องไม่ก่อน Date from')).toBeDefined();
+    expect(screen.getByTestId<HTMLButtonElement>('step-next').disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('period-to'), { target: { value: '2026-06-30' } });
+    expect(screen.getByTestId<HTMLButtonElement>('step-next').disabled).toBe(false);
   });
 
   it('Project CAR: ล็อกระดับเป็น Project CAR, เริ่มที่ Single Problem และสลับเป็น Problem Collection ได้แบบ mutually exclusive', async () => {
@@ -96,9 +104,16 @@ describe('Step1Scope (Organization vs Project separation)', () => {
     expect(collCb.checked).toBe(false);
     expect(collCb.disabled).toBe(false);
 
-    // สลับไป Problem Collection → Single Problem ถูกยกเลิกอัตโนมัติ
+    // โหมด Single Problem: ซ่อน TechniqueSelector และแสดงช่องกรอกรายละเอียดปัญหาเดี่ยวแทน
+    expect(screen.getByTestId('single-problem-section')).toBeDefined();
+    expect(screen.queryByTestId('technique-selector')).toBeNull();
+    expect(screen.getByTestId('step-next').textContent).toContain('ไปวิเคราะห์สาเหตุราก');
+
+    // สลับไป Problem Collection → ซ่อนช่องปัญหาเดี่ยวและแสดง TechniqueSelector
     fireEvent.click(collCb);
     expect(collCb.checked).toBe(true);
     expect(singleCb.checked).toBe(false);
+    expect(screen.queryByTestId('single-problem-section')).toBeNull();
+    expect(screen.getByTestId('technique-selector')).toBeDefined();
   });
 });

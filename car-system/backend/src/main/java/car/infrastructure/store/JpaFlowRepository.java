@@ -101,6 +101,7 @@ public class JpaFlowRepository implements FlowRepository {
         if (heads.reserveExpected(id, expectedVersion + 1, expectedVersion) == 0) {
             throw versionConflictOrNotFound(id, expectedVersion);
         }
+        deleteWorkspaceDetails(id);
         deleteDetails(id);
         heads.deleteById(id);
     }
@@ -108,6 +109,7 @@ public class JpaFlowRepository implements FlowRepository {
     @Transactional
     public void replaceAllFlows(List<CarFlow> replacement) {
         List<String> ids = heads.findAll().stream().map(head -> head.id).toList();
+        ids.forEach(this::deleteWorkspaceDetails);
         ids.forEach(this::deleteDetails);
         heads.deleteAllInBatch();
         entityManager.clear();
@@ -409,6 +411,22 @@ public class JpaFlowRepository implements FlowRepository {
                     item.source().name(), category, cause, level, question, answer, failureMode, effect,
                     severity, occurrence, detection));
         }
+    }
+
+    private void deleteWorkspaceDetails(String flowId) {
+        delete("delete from JpaFlowFishboneCause e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowFishboneBranch e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowFishboneDiagram e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowFiveWhysStep e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowRcSummaryDetail e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowStep6Fmea e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowSelectedRcMethod e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowTeamMember e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowStep4PickChart e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowStep4Fmea e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowSelectedTechnique e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowActionProposal e where e.id.flowId = :id", flowId);
+        entityManager.flush();
     }
 
     private void deleteDetails(String flowId) {

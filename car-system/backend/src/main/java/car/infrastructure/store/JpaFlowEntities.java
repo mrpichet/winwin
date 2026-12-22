@@ -108,6 +108,40 @@ public final class JpaFlowEntities {
         public OffsetDateTime createdAt;
         @Column(name = "updated_at", nullable = false)
         public OffsetDateTime updatedAt;
+        @Column(name = "category_type", length = 30)
+        public String categoryType;
+        @Column(name = "problem_type", length = 30)
+        public String problemType;
+        @Column(name = "process_code", length = 50)
+        public String processCode;
+        @Column(name = "period_from")
+        public LocalDate periodFrom;
+        @Column(name = "period_to")
+        public LocalDate periodTo;
+        @Column(name = "single_problem_name", length = 500)
+        public String singleProblemName;
+        @Column(name = "single_problem_category", length = 500)
+        public String singleProblemCategory;
+        @Column(name = "single_problem_description", columnDefinition = "nvarchar(max)")
+        public String singleProblemDescription;
+        @Column(name = "single_problem_frequency")
+        public Integer singleProblemFrequency;
+        @Column(name = "primary_technique", length = 30)
+        public String primaryTechnique;
+        @Column(name = "car_product_project_name", length = 500)
+        public String carProductProjectName;
+        @Column(name = "car_topic", length = 1000)
+        public String carTopic;
+        @Column(name = "issue_id", length = 100)
+        public String issueId;
+        @Column(name = "car_meeting_date")
+        public LocalDate carMeetingDate;
+        @Column(name = "meeting_attendees")
+        public Integer meetingAttendees;
+        @Column(name = "meeting_duration_minutes")
+        public Integer meetingDurationMinutes;
+        @Column(name = "five_whys_problem_statement", columnDefinition = "nvarchar(max)")
+        public String fiveWhysProblemStatement;
 
         protected FlowHead() {
         }

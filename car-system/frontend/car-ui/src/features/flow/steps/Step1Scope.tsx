@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { createFlow, saveScope } from '../../../api/flowApi';
+import {
+  createFlow,
+  saveCalculation,
+  saveGroups,
+  saveProblems,
+  saveScope,
+  saveSelection,
+} from '../../../api/flowApi';
 import type { FlowDetail, ScopeInput } from '../../../api/flowTypes';
 import type { CarLevel } from '../../../api/types';
 import { FormField } from '../../../components/FormField';
@@ -89,6 +96,9 @@ export function Step1Scope({
   const { busy, errors, run } = useStepSave();
 
   const isOrganization = form.level === 'ORGANIZATION';
+  const isSingleProblem = !isOrganization && meta.problemType === 'SINGLE_PROBLEM';
+  const periodInvalid = Boolean(meta.periodFrom && meta.periodTo && meta.periodTo < meta.periodFrom);
+  const periodToError = periodInvalid ? 'Date to ต้องไม่ก่อน Date from' : errors.periodTo;
 
   const set = (patch: Partial<ScopeInput>) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -100,6 +110,7 @@ export function Step1Scope({
   };
 
   // Step 2: บันทึก (ตรวจข้อมูล, บันทึก backend และซิงก์ metadata + selectedTechniques)
+  // กรณี Single Problem: auto-fill ขั้น 2–5 ลง backend อัตโนมัติเพื่อให้ข้ามไปวิเคราะห์สาเหตุรากได้ทันที
   const submit = async () => {
     const body: ScopeInput = {
       ...form,
@@ -110,18 +121,69 @@ export function Step1Scope({
       to: null,
       technique: 'PARETO',
     };
-    const saved = await run(validateScope(body, selectedTechniques, meta.process), () =>
-      flow ? saveScope(flow.id, flow.version, body) : createFlow(body),
+    const validationErrors = validateScope(
+      body,
+      isSingleProblem ? undefined : selectedTechniques,
+      meta.process,
+      { from: meta.periodFrom, to: meta.periodTo },
     );
+
+    const saved = await run(validationErrors, async () => {
+      let current = flow ? await saveScope(flow.id, flow.version, body) : await createFlow(body);
+
+      if (isSingleProblem) {
+        const problemName = (meta.singleProblemName ?? '').trim() || body.title;
+        const problemCategory = (meta.singleProblemCategory ?? '').trim() || problemName;
+        const problemDesc = (meta.singleProblemDescription ?? '').trim() || null;
+        const rawFreq = Number(meta.singleProblemFrequency ?? '1');
+        const freq = Number.isInteger(rawFreq) && rawFreq >= 1 && rawFreq <= 1_000_000 ? rawFreq : 1;
+        const projectCode = body.projectCodes[0] ?? '';
+
+        current = await saveProblems(
+          current.id,
+          current.version,
+          [
+            {
+              id: 'p-single-1',
+              name: problemName,
+              category: problemCategory,
+              projectCode,
+              description: problemDesc,
+              frequency: freq,
+              weight: 5,
+            },
+          ],
+          current.columnOrder,
+        );
+        current = await saveGroups(current.id, current.version, [
+          { id: 'g-single-1', name: problemCategory, problemIds: ['p-single-1'], origin: 'USER' },
+        ]);
+        current = await saveCalculation(current.id, current.version, 'PARETO', current.alpha, {
+          'g-single-1': 5,
+        });
+        current = await saveSelection(current.id, current.version, ['g-single-1'], null);
+      }
+
+      return current;
+    });
+
     if (saved) {
       const nextMeta: Step1Metadata = {
         problemType: isOrganization ? 'PROBLEM_COLLECTION' : meta.problemType,
         process: meta.process,
         selectedProjects: body.projectCodes,
+        periodFrom: meta.periodFrom,
+        periodTo: meta.periodTo,
+        singleProblemName: meta.singleProblemName ?? '',
+        singleProblemCategory: meta.singleProblemCategory ?? '',
+        singleProblemDescription: meta.singleProblemDescription ?? '',
+        singleProblemFrequency: meta.singleProblemFrequency ?? '1',
       };
-      saveSelectedTechniques(saved.id, selectedTechniques);
+      if (!isSingleProblem) {
+        saveSelectedTechniques(saved.id, selectedTechniques);
+        onTechniquesSaved?.(selectedTechniques);
+      }
       saveStep1Metadata(saved.id, nextMeta);
-      onTechniquesSaved?.(selectedTechniques);
       onMetadataSaved?.(nextMeta);
       onSaved(saved, true);
     }
@@ -202,6 +264,34 @@ export function Step1Scope({
           </FormField>
         )}
 
+        <fieldset className="period-fieldset" data-testid="period-section">
+          <legend>Period</legend>
+          <div className="form-grid">
+            <FormField label="Date from" error={errors.periodFrom}>
+              <input
+                type="date"
+                data-testid="period-from"
+                value={meta.periodFrom}
+                onChange={(e) => {
+                  setMeta((prev) => ({ ...prev, periodFrom: e.target.value }));
+                }}
+              />
+            </FormField>
+            <FormField label="Date to" error={periodToError}>
+              <input
+                type="date"
+                data-testid="period-to"
+                min={meta.periodFrom || undefined}
+                value={meta.periodTo}
+                aria-invalid={periodToError ? true : undefined}
+                onChange={(e) => {
+                  setMeta((prev) => ({ ...prev, periodTo: e.target.value }));
+                }}
+              />
+            </FormField>
+          </div>
+        </fieldset>
+
         <fieldset className="problem-type-fieldset" data-testid="problem-type-section">
           <legend>ประเภทปัญหา (Problem Type) *</legend>
           <div className="problem-type-grid">
@@ -254,19 +344,87 @@ export function Step1Scope({
           </select>
         </FormField>
 
-        <TechniqueSelector
-          selected={selectedTechniques}
-          onChange={setSelectedTechniques}
-          error={errors.techniques}
-          disabled={!canEdit}
-        />
+        {isSingleProblem ? (
+          <fieldset className="card stack single-problem-box" data-testid="single-problem-section">
+            <legend>รายละเอียดปัญหาเดี่ยว (Single Problem)</legend>
+            <p className="hint">
+              โหมด Single Problem ทราบปัญหาเป้าหมายแล้ว — หลังบันทึก ระบบจะพาไปยังหน้า <strong>วิเคราะห์สาเหตุราก</strong> เพื่อเลือกเครื่องมือ (Fishbone / 5 Whys / FMEA) ทันทีโดยข้ามขั้นคัดเลือกปัญหา
+            </p>
+            <div className="form-grid">
+              <FormField label="ชื่อปัญหา (Problem Statement)">
+                <input
+                  type="text"
+                  data-testid="single-problem-name"
+                  placeholder="เว้นว่างเพื่อใช้ชื่อเดียวกับชื่อ CAR"
+                  value={meta.singleProblemName ?? ''}
+                  maxLength={200}
+                  onChange={(e) => {
+                    setMeta((prev) => ({ ...prev, singleProblemName: e.target.value }));
+                  }}
+                />
+              </FormField>
+              <FormField label="หมวดหมู่ปัญหา (Category)">
+                <input
+                  type="text"
+                  data-testid="single-problem-category"
+                  placeholder="เช่น Requirement, Testing, Deployment"
+                  value={meta.singleProblemCategory ?? ''}
+                  maxLength={200}
+                  onChange={(e) => {
+                    setMeta((prev) => ({ ...prev, singleProblemCategory: e.target.value }));
+                  }}
+                />
+              </FormField>
+              <FormField label="ความถี่ / ค่าตั้งต้น (Baseline)">
+                <input
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  step={1}
+                  data-testid="single-problem-frequency"
+                  value={meta.singleProblemFrequency ?? '1'}
+                  onChange={(e) => {
+                    setMeta((prev) => ({ ...prev, singleProblemFrequency: e.target.value }));
+                  }}
+                />
+              </FormField>
+            </div>
+            <FormField label="รายละเอียดปัญหา (ไม่บังคับ)">
+              <textarea
+                rows={2}
+                data-testid="single-problem-description"
+                placeholder="อธิบายบริบทหรือผลกระทบของปัญหาเบื้องต้น"
+                value={meta.singleProblemDescription ?? ''}
+                maxLength={2000}
+                onChange={(e) => {
+                  setMeta((prev) => ({ ...prev, singleProblemDescription: e.target.value }));
+                }}
+              />
+            </FormField>
+          </fieldset>
+        ) : (
+          <TechniqueSelector
+            selected={selectedTechniques}
+            onChange={setSelectedTechniques}
+            error={errors.techniques}
+            disabled={!canEdit}
+          />
+        )}
       </fieldset>
 
       <StepNav
         step={1}
         busy={busy}
-        canEdit={canEdit && (flow !== null || !isOrganization || canCreateOrganization)}
-        primaryLabel={flow ? 'บันทึกและไปขั้นถัดไป' : 'สร้างและไปขั้นถัดไป'}
+        canEdit={canEdit && !periodInvalid && (flow !== null || !isOrganization || canCreateOrganization)}
+        primaryLabel={
+          isSingleProblem
+            ? flow
+              ? 'บันทึกและไปวิเคราะห์สาเหตุราก'
+              : 'สร้างและไปวิเคราะห์สาเหตุราก'
+            : flow
+              ? 'บันทึกและไปขั้นถัดไป'
+              : 'สร้างและไปขั้นถัดไป'
+        }
         onPrimary={() => void submit()}
       />
     </section>

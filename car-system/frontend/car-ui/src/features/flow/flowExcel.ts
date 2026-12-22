@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import type { FlowDetail, FlowProblem } from '../../api/flowTypes';
+import { formatCarCode, type FlowDetail, type FlowProblem } from '../../api/flowTypes';
 
 const MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 type CellValue = string | number | boolean;
@@ -15,7 +15,7 @@ export interface FlowWorkbook {
 }
 
 function addIdentity(sheet: WorkbookSheet, flow: FlowDetail, stage: string): void {
-  sheet.rows.push(['CAR ID', flow.code]);
+  sheet.rows.push(['CAR ID', formatCarCode(flow.code)]);
   sheet.rows.push(['CAR Name', flow.title]);
   sheet.rows.push(['Stage', stage]);
   sheet.rows.push([]);
@@ -298,7 +298,7 @@ export function flowWorkbookBytes(flow: FlowDetail): Uint8Array {
 }
 
 export function flowWorkbookFilename(flow: FlowDetail): string {
-  const name = Array.from(`${flow.code}-${flow.title}`)
+  const name = Array.from(`${formatCarCode(flow.code)}-${flow.title}`)
     .map((character) => {
       const code = character.codePointAt(0) ?? 0;
       return '<>:"/\\|?*'.includes(character) || code < 32 ? '-' : character;

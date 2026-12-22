@@ -1,0 +1,141 @@
+# คู่มือการติดตั้งและใช้งาน CAR Excel Add-in (สำหรับผู้ที่เพิ่ง Clone โปรเจกต์)
+
+คู่มือนี้สรุปขั้นตอนตั้งแต่เริ่มต้นหลัง `git clone` เพื่อให้สามารถเปิดและใช้งาน **CAR Excel Add-in** ร่วมกับระบบ CAR ที่รันด้วย Docker บน Windows ได้ครบทุกขั้นตอน
+
+> ขั้นตอนติดตั้ง Certificate และผูก `manifest.xml` ทำ **แค่ครั้งเดียวต่อเครื่อง** หลังจากตั้งค่าเสร็จแล้ว ครั้งถัดไปแค่เปิด Docker ไว้ก็สามารถเปิด Excel ใช้งาน Add-in ได้ทันที
+
+---
+
+## สิ่งที่ต้องมี (Prerequisites)
+
+- **Docker Desktop** (เปิดใช้งานอยู่)
+- **Microsoft Excel** (เวอร์ชัน Desktop บน Windows)
+- โค้ดโปรเจกต์ `car-system` ที่ clone มาแล้ว
+
+---
+
+## ขั้นที่ 1: สร้างไฟล์ `.env` และรัน Docker
+
+1. เข้าไปที่โฟลเดอร์ `car-system`
+2. สร้างไฟล์ `.env` (หากยังไม่มี) และกำหนดรหัสผ่านของ SQL Server (ต้องมีตัวพิมพ์ใหญ่ พิมพ์เล็ก ตัวเลข และอักขระพิเศษอย่างน้อย 8 ตัว):
+   ```env
+   MSSQL_SA_PASSWORD=YourStrongPassword@2026
+   ```
+3. รันคำสั่งสร้างและสตาร์ททุก container (`sqlserver`, `app`, `excel-add-in`):
+   ```powershell
+   cd car-system
+   docker compose up --build -d
+   ```
+4. ตรวจสอบว่าทุก container ทำงานปกติ:
+   ```powershell
+   docker compose ps
+   ```
+   - CAR Web จะอยู่ที่ `http://localhost:8080`
+   - Excel Add-in server จะอยู่ที่ `https://localhost:3001`
+
+> **หมายเหตุ:** หลีกเลี่ยงการใช้ `docker compose down -v` หากไม่ต้องการล้างข้อมูล เพราะคำสั่ง `-v` จะลบทั้งฐานข้อมูล (`car-sqlserver-data`) และใบรับรอง SSL ของ Add-in (`car-excel-addin-certs`) ทำให้ต้องติดตั้ง Certificate ใหม่
+
+---
+
+## ขั้นที่ 2: ติดตั้ง SSL Certificate ลง Windows (ทำครั้งเดียว)
+
+container `excel-add-in` สร้าง Self-Signed Certificate ขึ้นมาใช้งานเองบน `https://localhost:3001` ซึ่ง Windows และ Excel (WebView2) จะบล็อกไม่ให้โหลดหน้า Add-in จนกว่าจะติดตั้ง Certificate นี้ลงใน **Trusted Root Certification Authorities**
+
+เลือกใช้คำสั่งตามหน้าต่าง Terminal ที่เปิดอยู่:
+
+### แบบ A: PowerShell (แนะนำ)
+```powershell
+curl.exe -k https://localhost:3001/dev-cert.pem -o "$env:TEMP\car-addin-cert.crt"
+Import-Certificate -FilePath "$env:TEMP\car-addin-cert.crt" -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+### แบบ B: Command Prompt (`cmd`)
+```cmd
+curl.exe -k https://localhost:3001/dev-cert.pem -o "%TEMP%\car-addin-cert.crt"
+certutil -user -addstore Root "%TEMP%\car-addin-cert.crt"
+```
+
+เมื่อมีหน้าต่าง **Security Warning** เด้งขึ้นมา ให้กด **Yes** เพื่อยืนยัน
+
+### ตรวจสอบว่า Certificate ใช้งานได้แล้ว
+เปิดเบราว์เซอร์ (Edge หรือ Chrome) ไปที่:
+```text
+https://localhost:3001/taskpane.html
+```
+หากเปิดขึ้นหน้า **CAR Excel Import** โดย**ไม่ขึ้นคำเตือน SSL สีแดง** (`Your connection is not private`) แสดงว่าผ่านเรียบร้อยครับ
+
+---
+
+## ขั้นที่ 3: เพิ่ม `manifest.xml` เข้า Microsoft Excel (ทำครั้งเดียว)
+
+Docker ทำหน้าที่รันเว็บเซิร์ฟเวอร์ของ Add-in เท่านั้น ไม่สามารถลงทะเบียน Add-in เข้าไปใน Excel ให้อัตโนมัติได้ จึงต้องผูกไฟล์ `manifest.xml` ผ่าน **Trusted Add-in Catalog** ดังนี้:
+
+### 3.1 สร้างโฟลเดอร์แชร์ (Shared Folder)
+1. สร้างโฟลเดอร์ใหม่บนเครื่อง เช่น `C:\excel-addin-manifest`
+2. คัดลอกไฟล์ `excel-add-in\My Office Add-in\manifest.xml` จากในโปรเจกต์ไปวางในโฟลเดอร์นั้น
+3. คลิกขวาที่โฟลเดอร์ `C:\excel-addin-manifest` → **Properties** → แท็บ **Sharing** → กด **Share...**
+4. เลือกชื่อผู้ใช้ของตัวเอง → กด **Share** → กด **Done**  
+   *(จะได้ Network Path เช่น `\\<ชื่อเครื่อง>\excel-addin-manifest` หรือใช้ `\\localhost\excel-addin-manifest` ได้)*
+
+### 3.2 ผูกโฟลเดอร์เข้ากับ Excel
+1. เปิด **Microsoft Excel**
+2. ไปที่ **File → Options → Trust Center → Trust Center Settings...**
+3. เลือกเมนู **Trusted Add-in Catalogs**
+4. ในช่อง **Catalog Url** ใส่ path จากข้อ 3.1 (เช่น `\\localhost\excel-addin-manifest`)
+5. กดปุ่ม **Add catalog**
+6. ติ๊กถูกช่อง **Show in Menu** ด้านขวา
+7. กด **OK** ทุกหน้าต่าง แล้ว **ปิดและเปิด Excel ใหม่ทั้งหมด**
+
+### 3.3 เปิดใช้งาน Add-in ใน Excel
+1. เปิด Excel ไปที่แท็บ **Home → Add-ins → More Add-ins** *(หรือแท็บ Insert → My Add-ins)*
+2. เลือกแท็บ **Shared Folder**
+3. คลิกเลือก **My Office Add-in** → กด **Add**
+4. ปุ่ม **Show Task Pane** จะปรากฏที่แถบ **Home**
+
+---
+
+## ขั้นที่ 4: วิธีใช้งาน CAR Excel Add-in
+
+### 4.1 รูปแบบตารางใน Worksheet ที่รองรับ
+Add-in จะอ่านข้อมูลจาก **Active Worksheet** โดยต้องมี **7 คอลัมน์เป๊ะตามลำดับนี้** (ห้ามมีคอลัมน์เกิน) และส่งได้สูงสุด **500 แถวข้อมูล** ต่อครั้ง:
+
+| ID | Problem Name | Category | Description | Frequency | Weight | Project ID |
+|---|---|---|---|---|---|---|
+| 1 | Requirement ไม่ชัดเจน | Requirement | รายละเอียดไม่ครบ | 5 | 2.5 | PRJ-ALPHA |
+
+ข้อกำหนดของแต่ละคอลัมน์:
+- **`ID`**: ใช้ตรวจรูปแบบหัวตารางเท่านั้น ระบบ CAR จะสร้างรหัสใหม่ให้อัตโนมัติตอนนำเข้า
+- **`Problem Name`** *(จำเป็น)*: ชื่อปัญหา
+- **`Category`**: หมวดหมู่ปัญหา
+- **`Description`**: รายละเอียดเพิ่มเติม
+- **`Frequency`** *(จำเป็น)*: ความถี่ (ต้องเป็นจำนวนเต็ม)
+- **`Weight`** *(จำเป็น)*: น้ำหนักคะแนน — **หากมีทศนิยมเกิน 15 หลัก ให้ตั้ง Format เซลล์เป็น `Text`** เพื่อไม่ให้ Excel ปัดเศษ
+- **`Project ID`**: รหัสโครงการที่ active และอยู่ในขอบเขตของ CAR นั้น (เช่น `PRJ-ALPHA`)
+
+### 4.2 ขั้นตอนการส่งข้อมูลเข้า Step 2 (Problem Table)
+1. เปิดไฟล์ Excel ที่มีตารางปัญหา แล้วคลิกให้อยู่บน Worksheet ที่ต้องการส่ง
+2. กดปุ่ม **Show Task Pane** ที่แท็บ **Home**
+3. เลือก **CAR actor** (ผู้ใช้งาน) แล้วกดปุ่ม **Use actor**
+4. เลือก **CAR** ปลายทางที่ต้องการนำเข้าข้อมูล (ระบบจะแสดงเฉพาะ CAR ที่มีสิทธิ์แก้ไข)
+5. กดปุ่มส่งข้อมูลเพื่อ **Preview & Validate** แถวทั้งหมดจาก Worksheet
+6. ตรวจสอบผลการตรวจข้อมูล เลือกแถวที่ต้องการ แล้วกด **Confirm Import** เพื่อบันทึกลง **Step 2: Problem Table** ของ CAR นั้น
+
+---
+
+## การใช้งานครั้งถัดไป
+
+หลังจากตั้งค่าครบทุกขั้นแล้ว ครั้งถัดไปที่ต้องการใช้งาน:
+1. ตรวจสอบว่า Docker Desktop เปิดอยู่ และ container รันอยู่ (หากหยุดอยู่ให้รัน `docker compose up -d`)
+2. เปิด Excel และกดปุ่ม **Show Task Pane** ใช้งานได้ทันที ไม่ต้องลง Certificate หรือเพิ่ม `manifest.xml` ซ้ำ
+
+---
+
+## การแก้ปัญหาที่พบบ่อย (Troubleshooting)
+
+| อาการที่พบ | สาเหตุและวิธีแก้ไข |
+|---|---|
+| เปิด Task Pane แล้วจอดำ / โหลดไม่ขึ้น / Error SSL | Certificate ยังไม่ถูก Trust หรือเพิ่งรัน `docker compose down -v` ทำให้ cert ถูกสร้างใหม่ → ทำ **ขั้นที่ 2** ซ้ำแล้วปิด–เปิด Excel ใหม่ |
+| รัน `Import-Certificate` แล้วขึ้น `'Import-Certificate' is not recognized` | รันใน Command Prompt (`cmd`) แทน PowerShell → เปลี่ยนไปใช้คำสั่ง **แบบ B (cmd)** ในขั้นที่ 2 หรือเปิดหน้าต่าง PowerShell แทน |
+| ไม่เห็น Add-in ในแท็บ Shared Folder ของ Excel | ตรวจสอบว่าแชร์โฟลเดอร์แล้ว ใส่ path ถูกต้องใน Trusted Add-in Catalogs ติ๊ก **Show in Menu** และ **ปิด–เปิด Excel ใหม่ทั้งหมด** |
+| เปิดหน้า Add-in ได้ แต่โหลดรายชื่อ Actor / CAR ไม่ได้ (Error 502 / Network Error) | container `app` หรือ `sqlserver` ยังไม่พร้อม → ตรวจด้วย `docker compose ps` และดู log ด้วย `docker compose logs --tail 50 app excel-add-in` |
+| กดส่งข้อมูลแล้วขึ้น Error เรื่องคอลัมน์ | ตรวจหัวตารางให้ตรง `ID \| Problem Name \| Category \| Description \| Frequency \| Weight \| Project ID` ครบ 7 คอลัมน์ตามลำดับ และไม่มีข้อความค้างในคอลัมน์ที่ 8 เป็นต้นไป |

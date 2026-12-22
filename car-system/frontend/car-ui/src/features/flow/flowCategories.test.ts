@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { FlowListItem } from '../../api/flowTypes';
+import { formatCarCode, formatProjectCodesLabel, type FlowListItem } from '../../api/flowTypes';
 import {
   filterFlowsByCategory,
   markProductServiceFlow,
@@ -71,5 +71,12 @@ describe('flowCategories strict separation', () => {
     expect(parseFlowCategory('project')).toBe('project');
     expect(parseFlowCategory('product_service')).toBe('product_service');
     expect(parseFlowCategory('product-service')).toBe('product_service');
+  });
+
+  it('formatCarCode แปลง FLOW- เป็น CAR- และ formatProjectCodesLabel ตัดคำว่า โครงการ ออก', () => {
+    expect(formatCarCode('FLOW-2026-0001')).toBe('CAR-2026-0001');
+    expect(formatCarCode('CAR-2026-0002')).toBe('CAR-2026-0002');
+    expect(formatProjectCodesLabel('โครงการ PRJ-GAMMA, PRJ-BETA, PRJ-ALPHA')).toBe('PRJ-GAMMA, PRJ-BETA, PRJ-ALPHA');
+    expect(formatProjectCodesLabel('โครงการ PRJ-BETA')).toBe('PRJ-BETA');
   });
 });

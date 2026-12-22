@@ -1,5 +1,6 @@
 import { useParams } from 'react-router';
 import { getFlow } from '../../api/flowApi';
+import { formatCarCode } from '../../api/flowTypes';
 import { ErrorState, Skeleton } from '../../components/States';
 import { useAsync, useErrorText } from '../../lib/hooks';
 import { formatDate } from '../../lib/date';
@@ -27,7 +28,7 @@ export function FlowEffectivenessPrintPage() {
       </div>
       <header>
         <h1>สรุปผลการตรวจประสิทธิผล</h1>
-        <p>{flow.code} · {flow.title}</p>
+        <p>{formatCarCode(flow.code)} · {flow.title}</p>
         <p>วันที่ตรวจ: {formatDate(result.checkedOn, yearFormat)}</p>
       </header>
       <section>

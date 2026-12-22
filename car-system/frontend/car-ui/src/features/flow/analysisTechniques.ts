@@ -1,6 +1,8 @@
 /**
  * เทคนิควิเคราะห์แบบเลือกได้หลายรายการสำหรับขั้นที่ 1 และแสดงผลแบบไดนามิกในขั้นที่ 4.
  */
+import { emitWorkspaceChanged } from './workspaceSyncBus';
+
 export type AnalysisTechnique = 'PICK_CHART' | 'FMEA' | 'HISTOGRAM' | 'PARETO';
 
 export interface AnalysisTechniqueOption {
@@ -85,4 +87,5 @@ export function saveSelectedTechniques(flowId: string, techniques: readonly Anal
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+  emitWorkspaceChanged(flowId);
 }

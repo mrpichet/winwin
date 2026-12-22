@@ -1,4 +1,5 @@
 import type { CarLevel } from '../../api/types';
+import { emitWorkspaceChanged } from './workspaceSyncBus';
 
 export type ProblemType = 'SINGLE_PROBLEM' | 'PROBLEM_COLLECTION';
 
@@ -9,6 +10,12 @@ export interface Step1Metadata {
   problemType: ProblemType;
   process: ProcessType | null;
   selectedProjects: string[];
+  periodFrom: string;
+  periodTo: string;
+  singleProblemName?: string;
+  singleProblemCategory?: string;
+  singleProblemDescription?: string;
+  singleProblemFrequency?: string;
 }
 
 export const PROBLEM_TYPE_LABEL: Record<ProblemType, string> = {
@@ -24,6 +31,12 @@ export function defaultStep1Metadata(level: CarLevel, projectCodes: readonly str
     problemType: level === 'ORGANIZATION' ? 'PROBLEM_COLLECTION' : 'SINGLE_PROBLEM',
     process: null,
     selectedProjects: [...projectCodes],
+    periodFrom: '',
+    periodTo: '',
+    singleProblemName: '',
+    singleProblemCategory: '',
+    singleProblemDescription: '',
+    singleProblemFrequency: '1',
   };
 }
 
@@ -46,7 +59,23 @@ export function loadStep1Metadata(flowId: string, level: CarLevel, fallbackProje
     const selectedProjects = Array.isArray(rec.selectedProjects)
       ? rec.selectedProjects.filter((item): item is string => typeof item === 'string')
       : defaults.selectedProjects;
-    return { problemType, process, selectedProjects };
+    const periodFrom = typeof rec.periodFrom === 'string' ? rec.periodFrom : '';
+    const periodTo = typeof rec.periodTo === 'string' ? rec.periodTo : '';
+    const singleProblemName = typeof rec.singleProblemName === 'string' ? rec.singleProblemName : '';
+    const singleProblemCategory = typeof rec.singleProblemCategory === 'string' ? rec.singleProblemCategory : '';
+    const singleProblemDescription = typeof rec.singleProblemDescription === 'string' ? rec.singleProblemDescription : '';
+    const singleProblemFrequency = typeof rec.singleProblemFrequency === 'string' ? rec.singleProblemFrequency : '1';
+    return {
+      problemType,
+      process,
+      selectedProjects,
+      periodFrom,
+      periodTo,
+      singleProblemName,
+      singleProblemCategory,
+      singleProblemDescription,
+      singleProblemFrequency,
+    };
   } catch {
     return defaults;
   }
@@ -58,4 +87,5 @@ export function saveStep1Metadata(flowId: string, meta: Step1Metadata): void {
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+  emitWorkspaceChanged(flowId);
 }

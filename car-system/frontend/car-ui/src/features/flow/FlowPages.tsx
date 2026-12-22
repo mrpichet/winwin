@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { deleteFlow, getFlow, listFlows } from '../../api/flowApi';
+import { getFlowWorkspace, getWorkspaceSummaries } from '../../api/flowWorkspaceApi';
 import { errorMessage } from '../../api/errors';
-import { FLOW_STEPS, toUiCompletedStep, type FlowDetail, type FlowListItem } from '../../api/flowTypes';
+import { FLOW_STEPS, formatCarCode, toUiCompletedStep, type FlowDetail, type FlowListItem } from '../../api/flowTypes';
 import { useSession } from '../../app/session';
 import { useToast } from '../../app/toast';
-import { WorkflowStepper } from '../../components/WorkflowStepper';
+import { SINGLE_PROBLEM_PHASES, WORKFLOW_PHASES, WorkflowStepper } from '../../components/WorkflowStepper';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState, ErrorState, Skeleton } from '../../components/States';
 import { useAsync, useErrorText } from '../../lib/hooks';
@@ -40,6 +41,13 @@ import { Step6RootCause } from './steps/Step6RootCause';
 import { Step8Actions } from './steps/Step8Actions';
 import { Step9Effectiveness } from './steps/Step9Effectiveness';
 import { loadPrimaryTechnique } from './steps/step4/step4Storage';
+import {
+  flushWorkspaceSync,
+  hydrateFlowWorkspace,
+  hydrateWorkspaceSummaries,
+  registerActiveFlowWorkspace,
+  unregisterActiveFlowWorkspace,
+} from './flowWorkspaceSync';
 
 /**
  * หน้าแสดงรายการ CAR Flow แยกตาม Database (Organization / Project / Product & Service).
@@ -48,8 +56,15 @@ import { loadPrimaryTechnique } from './steps/step4/step4Storage';
  */
 export function FlowDatabasePage({ category }: { category: FlowCategory }) {
   const meta = FLOW_CATEGORIES[category];
-  const { actor, yearFormat } = useSession();
-  const state = useAsync((s) => listFlows(s), [actor?.id]);
+  const { actor } = useSession();
+  const state = useAsync(async (s) => {
+    const [flows, summaries] = await Promise.all([
+      listFlows(s),
+      getWorkspaceSummaries(s).catch(() => ({})),
+    ]);
+    hydrateWorkspaceSummaries(summaries, flows);
+    return flows;
+  }, [actor?.id]);
   const error = useErrorText(state.error);
   const toast = useToast();
   const [deleting, setDeleting] = useState<FlowListItem | null>(null);
@@ -64,7 +79,7 @@ export function FlowDatabasePage({ category }: { category: FlowCategory }) {
     try {
       await deleteFlow(deleting.id, deleting.version);
       unmarkProductServiceFlow(deleting.id);
-      toast.show(`ลบ CAR Flow ${deleting.code} แล้ว`);
+      toast.show(`ลบ ${formatCarCode(deleting.code)} แล้ว`);
       setDeleting(null);
       state.reload();
     } catch (e) {
@@ -95,14 +110,14 @@ export function FlowDatabasePage({ category }: { category: FlowCategory }) {
       {state.data && items.length > 0 && (
         <FlowDatabaseTable
           items={items}
+          category={category}
           caption={`รายการ ${meta.title}`}
-          yearFormat={yearFormat}
           onRequestDelete={setDeleting}
         />
       )}
       <ConfirmDialog
         open={deleting !== null}
-        title={`ยืนยันลบ CAR Flow ${deleting?.code ?? ''}`}
+        title={`ยืนยันลบ ${deleting ? formatCarCode(deleting.code) : ''}`}
         tone="danger"
         confirmText="ลบ CAR Flow"
         busy={deleteBusy}
@@ -151,8 +166,14 @@ export function NewFlowPage() {
           if (category === 'product_service') {
             markProductServiceFlow(f.id);
           }
-          toast.show(`สร้าง ${f.code} แล้ว — ระบบดึงปัญหาในขอบเขต ${String(f.problems.length)} รายการ`);
-          void navigate(`/flows/${encodeURIComponent(f.id)}?step=2`);
+          void flushWorkspaceSync(f.id, f.level, f.scope.projectCodes);
+          if (f.completedStep >= 5) {
+            toast.show(`สร้าง ${formatCarCode(f.code)} แล้ว — พร้อมวิเคราะห์สาเหตุราก`);
+            void navigate(`/flows/${encodeURIComponent(f.id)}?step=6`);
+          } else {
+            toast.show(`สร้าง ${formatCarCode(f.code)} แล้ว — ระบบดึงปัญหาในขอบเขต ${String(f.problems.length)} รายการ`);
+            void navigate(`/flows/${encodeURIComponent(f.id)}?step=2`);
+          }
         }}
       />
     </div>
@@ -169,9 +190,25 @@ export function FlowDetailPage() {
   const { actor } = useSession();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const state = useAsync((s) => getFlow(id, s), [id, actor?.id]);
+  const state = useAsync(async (s) => {
+    const [detail, workspace] = await Promise.all([
+      getFlow(id, s),
+      getFlowWorkspace(id, s).catch(() => null),
+    ]);
+    if (workspace) {
+      hydrateFlowWorkspace(detail.id, detail.level, detail.scope.projectCodes, workspace);
+    }
+    return detail;
+  }, [id, actor?.id]);
   const error = useErrorText(state.error);
   const flow = state.data;
+  useEffect(() => {
+    if (!flow) return;
+    registerActiveFlowWorkspace(flow.id, flow.level, flow.scope.projectCodes);
+    return () => {
+      unregisterActiveFlowWorkspace(flow.id);
+    };
+  }, [flow]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [selectedTechniquesByFlow, setSelectedTechniquesByFlow] = useState<Record<string, AnalysisTechnique[]>>({});
@@ -221,32 +258,39 @@ export function FlowDetailPage() {
 
   const flowCategory = resolveFlowCategory(flow);
   const categoryMeta = FLOW_CATEGORIES[flowCategory];
+  const isSingleProblem = flow.level === 'PROJECT' && step1Meta?.problemType === 'SINGLE_PROBLEM';
+  const singleDone = uiCompleted >= 8 ? 4 : uiCompleted >= 7 ? 3 : uiCompleted >= 6 ? 2 : uiCompleted >= 1 ? 1 : 0;
 
   // Step 4: props ของขั้น
   const props: StepProps = {
     flow,
     onSaved: (f: FlowDetail, next: boolean) => {
       state.setData(f);
+      void flushWorkspaceSync(f.id, f.level, f.scope.projectCodes);
       toast.show('บันทึกแล้ว');
-      if (next) go(Math.min(8, step + 1));
+      if (next) {
+        const nextStep = isSingleProblem && step === 1 ? 6 : Math.min(8, step + 1);
+        go(nextStep);
+      }
     },
     onNext: () => {
-      go(Math.min(8, step + 1));
+      go(isSingleProblem && step === 1 ? 6 : Math.min(8, step + 1));
     },
     onBack: () => {
-      go(Math.max(1, step - 1));
+      go(isSingleProblem && step === 6 ? 1 : Math.max(1, step - 1));
     },
   };
   const key = `${String(step)}-${String(flow.version)}`;
+  const displayCode = formatCarCode(flow.code);
   // Step 5: render
   return (
     <div className="page">
       <nav className="breadcrumb" aria-label="เส้นทาง">
-        <Link to={categoryMeta.route}>{categoryMeta.title}</Link> / {flow.code}
+        <Link to={categoryMeta.route}>{categoryMeta.title}</Link> / {displayCode}
       </nav>
       <div className="page-head">
         <h1 ref={headingRef} tabIndex={-1} data-testid="flow-heading">
-          {flow.code} · {flow.title}
+          {displayCode} · {flow.title}
         </h1>
         <div className="button-row">
           <button type="button" className="btn" disabled={exportBusy} onClick={() => { void exportWorkbook(); }}>
@@ -261,15 +305,23 @@ export function FlowDetailPage() {
         {flowCategory === 'product_service' ? 'หมวด Product & Service' : LEVEL_LABEL[flow.level]} ·{' '}
         {flow.scope.mode === 'DATE_RANGE' ? `ช่วงวันที่ ${flow.scope.from ?? ''} ถึง ${flow.scope.to ?? ''}` : `โครงการ ${flow.scope.projectCodes.join(', ')}`}
         {step1Meta ? ` · ${PROBLEM_TYPE_LABEL[step1Meta.problemType]}` : ''}
-        {step1Meta?.process ? ` · Process ${step1Meta.process}` : ''} · เทคนิค{' '}
-        {formatSelectedTechniques(selectedTechniques)} · ผ่านแล้ว {uiCompleted}/8 ขั้น
+        {step1Meta?.process ? ` · Process ${step1Meta.process}` : ''}
+        {isSingleProblem
+          ? ` · ผ่านแล้ว ${String(singleDone)}/4 ขั้น`
+          : ` · เทคนิค ${formatSelectedTechniques(selectedTechniques)} · ผ่านแล้ว ${String(uiCompleted)}/8 ขั้น`}
       </p>
       {!flow.canEdit && (
         <p className="banner banner-warning" role="note" data-testid="read-only">
           คุณดูได้อย่างเดียว (แก้ไขได้เฉพาะ{flow.level === 'ORGANIZATION' ? ' EPG/ผู้ดูแลระบบ' : 'สมาชิกโครงการที่เป็นผู้วิเคราะห์/PM/ผู้รายงาน'})
         </p>
       )}
-      <WorkflowStepper steps={FLOW_STEPS} current={step} completed={uiCompleted} onSelect={go} />
+      <WorkflowStepper
+        steps={FLOW_STEPS}
+        phases={isSingleProblem ? SINGLE_PROBLEM_PHASES : WORKFLOW_PHASES}
+        current={step}
+        completed={uiCompleted}
+        onSelect={go}
+      />
       {step === 1 && (
         <Step1Scope
           key={key}

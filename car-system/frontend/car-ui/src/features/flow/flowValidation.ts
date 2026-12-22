@@ -87,6 +87,7 @@ export function validateScope(
   s: ScopeInput,
   selectedTechniques?: readonly AnalysisTechnique[],
   process?: ProcessType | null,
+  period?: { from: string; to: string },
 ): FieldErrors {
   const e: FieldErrors = {};
   // Step 1: ชื่อ
@@ -109,11 +110,15 @@ export function validateScope(
   } else if (daysBetween(s.from, s.to) > MAX_RANGE_DAYS) {
     add(e, 'to', 'ช่วงวันที่ต้องไม่เกิน 3 ปี');
   }
-  // Step 3: Process (เมื่อส่งค่าเข้ามาตรวจ)
+  // Step 3: Period (Date to ต้องไม่ก่อน Date from)
+  if (period && period.from && period.to && period.to < period.from) {
+    add(e, 'periodTo', 'Date to ต้องไม่ก่อน Date from');
+  }
+  // Step 4: Process (เมื่อส่งค่าเข้ามาตรวจ)
   if (process !== undefined && !process) {
     add(e, 'process', 'กรุณาเลือก Process');
   }
-  // Step 4: เทคนิควิเคราะห์ (ต้องเลือกอย่างน้อย 1 เทคนิคเมื่อใช้งานแบบ multi-select)
+  // Step 5: เทคนิควิเคราะห์ (ต้องเลือกอย่างน้อย 1 เทคนิคเมื่อใช้งานแบบ multi-select)
   if (selectedTechniques !== undefined && selectedTechniques.length === 0) {
     add(e, 'techniques', 'กรุณาเลือกเทคนิควิเคราะห์อย่างน้อย 1 เทคนิค');
   }
