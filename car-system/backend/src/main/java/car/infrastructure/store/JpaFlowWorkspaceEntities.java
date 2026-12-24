@@ -153,61 +153,33 @@ public final class JpaFlowWorkspaceEntities {
         }
     }
 
-    @Entity(name = "JpaFlowFishboneDiagram")
-    @Table(name = "flow_fishbone_diagram")
-    public static class FlowFishboneDiagram {
+    @Entity(name = "JpaFlowFishbone")
+    @Table(name = "flow_fishbone")
+    public static class FlowFishbone {
         @EmbeddedId
-        @AttributeOverrides({
-                @AttributeOverride(name = "flowId", column = @Column(name = "flow_id")),
-                @AttributeOverride(name = "key", column = @Column(name = "group_id"))
-        })
         public FlowKey id;
         @Column(name = "position", nullable = false)
         public int position;
+        @Column(name = "group_id", nullable = false, length = 100)
+        public String groupId;
         @Column(name = "category_name", nullable = false, length = 500)
         public String categoryName;
         @Column(name = "effect_text", nullable = false, length = 1000)
         public String effectText;
-
-        protected FlowFishboneDiagram() {
-        }
-    }
-
-    @Entity(name = "JpaFlowFishboneBranch")
-    @Table(name = "flow_fishbone_branch")
-    public static class FlowFishboneBranch {
-        @EmbeddedId
-        public FlowKey id;
-        @Column(name = "group_id", nullable = false, length = 100)
-        public String groupId;
-        @Column(name = "position", nullable = false)
-        public int position;
-        @Column(name = "side", nullable = false, length = 10)
-        public String side;
-        @Column(name = "category", nullable = false, length = 30)
-        public String category;
-        @Column(name = "label", nullable = false, length = 300)
-        public String label;
-
-        protected FlowFishboneBranch() {
-        }
-    }
-
-    @Entity(name = "JpaFlowFishboneCause")
-    @Table(name = "flow_fishbone_cause")
-    public static class FlowFishboneCause {
-        @EmbeddedId
-        public FlowKey id;
         @Column(name = "branch_id", nullable = false, length = 100)
         public String branchId;
-        @Column(name = "position", nullable = false)
-        public int position;
-        @Column(name = "cause_text", nullable = false, columnDefinition = "nvarchar(max)")
+        @Column(name = "branch_side", nullable = false, length = 10)
+        public String branchSide;
+        @Column(name = "branch_category", nullable = false, length = 30)
+        public String branchCategory;
+        @Column(name = "branch_label", nullable = false, length = 300)
+        public String branchLabel;
+        @Column(name = "cause_text", columnDefinition = "nvarchar(max)")
         public String causeText;
         @Column(name = "highlighted", nullable = false)
         public boolean highlighted;
 
-        protected FlowFishboneCause() {
+        protected FlowFishbone() {
         }
     }
 
@@ -218,6 +190,10 @@ public final class JpaFlowWorkspaceEntities {
         public FlowKey id;
         @Column(name = "position", nullable = false)
         public int position;
+        @Column(name = "group_id", length = 100)
+        public String groupId;
+        @Column(name = "problem_statement", length = 1000)
+        public String problemStatement;
         @Column(name = "question", nullable = false, length = 500)
         public String question;
         @Column(name = "answer", nullable = false, columnDefinition = "nvarchar(max)")

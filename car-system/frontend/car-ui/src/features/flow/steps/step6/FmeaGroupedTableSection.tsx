@@ -7,6 +7,7 @@ const SCALE_VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 export interface FmeaGroupedTableSectionProps {
   flowId: string;
   rows: readonly FmeaTableRow[];
+  existingActionProposals?: readonly string[];
   canEdit: boolean;
   /** แสดงกลุ่มคอลัมน์ Preventive & Mitigation + Re-Calculate RPN เฉพาะเมื่อเลือก FMEA ในขั้นที่ 4 ด้วย */
   showPreventiveMitigation: boolean;
@@ -28,6 +29,7 @@ function parseNullableScale(raw: string): number | null {
 export function FmeaGroupedTableSection({
   flowId,
   rows,
+  existingActionProposals,
   canEdit,
   showPreventiveMitigation,
   onChange,
@@ -41,7 +43,10 @@ export function FmeaGroupedTableSection({
   };
 
   const addActionProposal = (index: number) => {
-    const code = nextActionProposalId(rows.map((r) => r.actionProposals));
+    const code = nextActionProposalId([
+      ...rows.map((r) => r.actionProposals),
+      existingActionProposals,
+    ]);
     const current = rows[index];
     if (!current) return;
     patchRow(index, { actionProposals: [...current.actionProposals, code] });
@@ -131,8 +136,9 @@ export function FmeaGroupedTableSection({
         </thead>
         <tbody>
           {rows.map((row, idx) => {
-            const rpn = row.severity * row.occurrence * row.detection;
-            const riskLevel = rpnRiskClass(rpn);
+            const hasInitialSod = row.severity >= 1 && row.occurrence >= 1 && row.detection >= 1;
+            const rpn = hasInitialSod ? row.severity * row.occurrence * row.detection : null;
+            const riskLevel = rpn !== null ? rpnRiskClass(rpn) : null;
 
             const rs = row.recalcSeverity ?? null;
             const ro = row.recalcOccurrence ?? null;
@@ -189,12 +195,13 @@ export function FmeaGroupedTableSection({
                     className="fmea-scale-select"
                     aria-label={`Severity แถวที่ ${String(idx + 1)}`}
                     data-testid={`fmea-sev-${String(idx)}`}
-                    value={String(row.severity)}
+                    value={row.severity >= 1 ? String(row.severity) : ''}
                     disabled={!canEdit}
                     onChange={(e) => {
-                      patchRow(idx, { severity: Number(e.target.value) });
+                      patchRow(idx, { severity: e.target.value === '' ? 0 : Number(e.target.value) });
                     }}
                   >
+                    <option value="">—</option>
                     {SCALE_VALUES.map((n) => (
                       <option key={n} value={String(n)}>
                         {n}
@@ -220,12 +227,13 @@ export function FmeaGroupedTableSection({
                     className="fmea-scale-select"
                     aria-label={`Occurrence แถวที่ ${String(idx + 1)}`}
                     data-testid={`fmea-occ-${String(idx)}`}
-                    value={String(row.occurrence)}
+                    value={row.occurrence >= 1 ? String(row.occurrence) : ''}
                     disabled={!canEdit}
                     onChange={(e) => {
-                      patchRow(idx, { occurrence: Number(e.target.value) });
+                      patchRow(idx, { occurrence: e.target.value === '' ? 0 : Number(e.target.value) });
                     }}
                   >
+                    <option value="">—</option>
                     {SCALE_VALUES.map((n) => (
                       <option key={n} value={String(n)}>
                         {n}
@@ -238,12 +246,13 @@ export function FmeaGroupedTableSection({
                     className="fmea-scale-select"
                     aria-label={`Escaping Detection แถวที่ ${String(idx + 1)}`}
                     data-testid={`fmea-det-${String(idx)}`}
-                    value={String(row.detection)}
+                    value={row.detection >= 1 ? String(row.detection) : ''}
                     disabled={!canEdit}
                     onChange={(e) => {
-                      patchRow(idx, { detection: Number(e.target.value) });
+                      patchRow(idx, { detection: e.target.value === '' ? 0 : Number(e.target.value) });
                     }}
                   >
+                    <option value="">—</option>
                     {SCALE_VALUES.map((n) => (
                       <option key={n} value={String(n)}>
                         {n}
@@ -252,7 +261,11 @@ export function FmeaGroupedTableSection({
                   </select>
                 </td>
                 <td className="num" data-testid={`fmea-grouped-rpn-${String(idx)}`}>
-                  <span className={`risk-badge risk-badge-${riskLevel}`}>{rpn}</span>
+                  {rpn !== null && riskLevel ? (
+                    <span className={`risk-badge risk-badge-${riskLevel}`}>{rpn}</span>
+                  ) : (
+                    <span className="muted">—</span>
+                  )}
                 </td>
 
                 {showPreventiveMitigation && (

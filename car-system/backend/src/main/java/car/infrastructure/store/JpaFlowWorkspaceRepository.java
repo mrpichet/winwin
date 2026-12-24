@@ -18,9 +18,7 @@ import car.domain.flow.FlowWorkspace.WorkspaceSummary;
 import car.infrastructure.store.JpaFlowEntities.FlowHead;
 import car.infrastructure.store.JpaFlowEntities.FlowKey;
 import car.infrastructure.store.JpaFlowWorkspaceEntities.FlowActionProposal;
-import car.infrastructure.store.JpaFlowWorkspaceEntities.FlowFishboneBranch;
-import car.infrastructure.store.JpaFlowWorkspaceEntities.FlowFishboneCause;
-import car.infrastructure.store.JpaFlowWorkspaceEntities.FlowFishboneDiagram;
+import car.infrastructure.store.JpaFlowWorkspaceEntities.FlowFishbone;
 import car.infrastructure.store.JpaFlowWorkspaceEntities.FlowFiveWhysStep;
 import car.infrastructure.store.JpaFlowWorkspaceEntities.FlowRcSummaryDetail;
 import car.infrastructure.store.JpaFlowWorkspaceEntities.FlowSelectedRcMethod;
@@ -125,7 +123,8 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
         List<FiveWhysStep> fiveWhysSteps = select(
                 "select e from JpaFlowFiveWhysStep e where e.id.flowId = :id order by e.position",
                 FlowFiveWhysStep.class, flowId)
-                .stream().map(e -> new FiveWhysStep(e.id.key, e.question, e.answer)).toList();
+                .stream().map(e -> new FiveWhysStep(e.id.key, e.question, e.answer, e.groupId, e.problemStatement))
+                .toList();
         FiveWhysData fiveWhys = (head.fiveWhysProblemStatement != null || !fiveWhysSteps.isEmpty())
                 ? new FiveWhysData(safe(head.fiveWhysProblemStatement), fiveWhysSteps)
                 : null;
@@ -281,43 +280,45 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
         }
 
         if (workspace.fishboneDiagrams() != null) {
-            int diagPos = 0;
+            int pos = 0;
             for (FishboneDiagram diagram : workspace.fishboneDiagrams()) {
                 if (diagram == null || diagram.groupId() == null || diagram.groupId().isBlank()) continue;
-                FlowFishboneDiagram diagRow = new FlowFishboneDiagram();
-                diagRow.id = new FlowKey(flowId, diagram.groupId());
-                diagRow.position = diagPos++;
-                diagRow.categoryName = safe(diagram.categoryName());
-                diagRow.effectText = safe(diagram.effectText());
-                entityManager.persist(diagRow);
-                entityManager.flush();
-
-                if (diagram.branches() != null) {
-                    int branchPos = 0;
-                    for (FishboneBranch branch : diagram.branches()) {
-                        if (branch == null || branch.id() == null || branch.id().isBlank()) continue;
-                        FlowFishboneBranch branchRow = new FlowFishboneBranch();
-                        branchRow.id = new FlowKey(flowId, branch.id());
-                        branchRow.groupId = diagram.groupId();
-                        branchRow.position = branchPos++;
-                        branchRow.side = "bottom".equalsIgnoreCase(branch.side()) ? "bottom" : "top";
-                        branchRow.category = safe(branch.category()).isBlank() ? "METHOD" : branch.category();
-                        branchRow.label = safe(branch.label());
-                        entityManager.persist(branchRow);
-                        entityManager.flush();
-
-                        if (branch.causes() != null) {
-                            int causePos = 0;
-                            for (FishboneCause cause : branch.causes()) {
-                                if (cause == null || cause.id() == null || cause.id().isBlank()) continue;
-                                FlowFishboneCause causeRow = new FlowFishboneCause();
-                                causeRow.id = new FlowKey(flowId, cause.id());
-                                causeRow.branchId = branch.id();
-                                causeRow.position = causePos++;
-                                causeRow.causeText = safe(cause.text());
-                                causeRow.highlighted = cause.highlighted();
-                                entityManager.persist(causeRow);
-                            }
+                if (diagram.branches() == null) continue;
+                for (FishboneBranch branch : diagram.branches()) {
+                    if (branch == null || branch.id() == null || branch.id().isBlank()) continue;
+                    String side = "bottom".equalsIgnoreCase(branch.side()) ? "bottom" : "top";
+                    String category = safe(branch.category()).isBlank() ? "METHOD" : branch.category();
+                    List<FishboneCause> causes = branch.causes() == null ? List.of() : branch.causes();
+                    if (causes.isEmpty()) {
+                        FlowFishbone row = new FlowFishbone();
+                        row.id = new FlowKey(flowId, branch.id());
+                        row.position = pos++;
+                        row.groupId = diagram.groupId();
+                        row.categoryName = safe(diagram.categoryName());
+                        row.effectText = safe(diagram.effectText());
+                        row.branchId = branch.id();
+                        row.branchSide = side;
+                        row.branchCategory = category;
+                        row.branchLabel = safe(branch.label());
+                        row.causeText = null;
+                        row.highlighted = false;
+                        entityManager.persist(row);
+                    } else {
+                        for (FishboneCause cause : causes) {
+                            if (cause == null || cause.id() == null || cause.id().isBlank()) continue;
+                            FlowFishbone row = new FlowFishbone();
+                            row.id = new FlowKey(flowId, cause.id());
+                            row.position = pos++;
+                            row.groupId = diagram.groupId();
+                            row.categoryName = safe(diagram.categoryName());
+                            row.effectText = safe(diagram.effectText());
+                            row.branchId = branch.id();
+                            row.branchSide = side;
+                            row.branchCategory = category;
+                            row.branchLabel = safe(branch.label());
+                            row.causeText = safe(cause.text());
+                            row.highlighted = cause.highlighted();
+                            entityManager.persist(row);
                         }
                     }
                 }
@@ -331,6 +332,8 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
                 FlowFiveWhysStep row = new FlowFiveWhysStep();
                 row.id = new FlowKey(flowId, step.id());
                 row.position = pos++;
+                row.groupId = blankToNull(step.groupId());
+                row.problemStatement = blankToNull(step.problemStatement());
                 row.question = safe(step.question());
                 row.answer = safe(step.answer());
                 entityManager.persist(row);
@@ -399,9 +402,7 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
     }
 
     private void deleteWorkspaceChildren(String flowId, boolean includeActionProposals) {
-        delete("delete from JpaFlowFishboneCause e where e.id.flowId = :id", flowId);
-        delete("delete from JpaFlowFishboneBranch e where e.id.flowId = :id", flowId);
-        delete("delete from JpaFlowFishboneDiagram e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowFishbone e where e.id.flowId = :id", flowId);
         delete("delete from JpaFlowFiveWhysStep e where e.id.flowId = :id", flowId);
         delete("delete from JpaFlowRcSummaryDetail e where e.id.flowId = :id", flowId);
         delete("delete from JpaFlowStep6Fmea e where e.id.flowId = :id", flowId);
@@ -417,42 +418,59 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
     }
 
     private List<FishboneDiagram> loadFishboneDiagrams(String flowId) {
-        List<FlowFishboneDiagram> diagrams = select(
-                "select e from JpaFlowFishboneDiagram e where e.id.flowId = :id order by e.position",
-                FlowFishboneDiagram.class, flowId);
-        if (diagrams.isEmpty()) return List.of();
+        List<FlowFishbone> rows = select(
+                "select e from JpaFlowFishbone e where e.id.flowId = :id order by e.position",
+                FlowFishbone.class, flowId);
+        if (rows.isEmpty()) return List.of();
 
-        List<FlowFishboneBranch> branches = select(
-                "select e from JpaFlowFishboneBranch e where e.id.flowId = :id order by e.position",
-                FlowFishboneBranch.class, flowId);
-        List<FlowFishboneCause> causes = select(
-                "select e from JpaFlowFishboneCause e where e.id.flowId = :id order by e.position",
-                FlowFishboneCause.class, flowId);
-
-        Map<String, List<FishboneCause>> causesByBranch = new LinkedHashMap<>();
-        for (FlowFishboneCause c : causes) {
-            causesByBranch.computeIfAbsent(c.branchId, k -> new ArrayList<>())
-                    .add(new FishboneCause(c.id.key, c.causeText, c.highlighted));
+        Map<String, FishboneDiagramAcc> diagrams = new LinkedHashMap<>();
+        for (FlowFishbone row : rows) {
+            FishboneDiagramAcc diag = diagrams.computeIfAbsent(row.groupId,
+                    k -> new FishboneDiagramAcc(row.groupId, row.categoryName, row.effectText));
+            FishboneBranchAcc branch = diag.branches.computeIfAbsent(row.branchId,
+                    k -> new FishboneBranchAcc(row.branchId, row.branchSide, row.branchCategory, row.branchLabel));
+            if (row.causeText != null) {
+                branch.causes.add(new FishboneCause(row.id.key, row.causeText, row.highlighted));
+            }
         }
 
-        Map<String, List<FishboneBranch>> branchesByGroup = new LinkedHashMap<>();
-        for (FlowFishboneBranch b : branches) {
-            branchesByGroup.computeIfAbsent(b.groupId, k -> new ArrayList<>())
-                    .add(new FishboneBranch(
-                            b.id.key,
-                            b.side,
-                            b.category,
-                            b.label,
-                            causesByBranch.getOrDefault(b.id.key, List.of())
-                    ));
-        }
+        return diagrams.values().stream()
+                .map(d -> new FishboneDiagram(
+                        d.groupId,
+                        d.categoryName,
+                        d.effectText,
+                        d.branches.values().stream()
+                                .map(b -> new FishboneBranch(b.id, b.side, b.category, b.label, List.copyOf(b.causes)))
+                                .toList()
+                )).toList();
+    }
 
-        return diagrams.stream().map(d -> new FishboneDiagram(
-                d.id.key,
-                d.categoryName,
-                d.effectText,
-                branchesByGroup.getOrDefault(d.id.key, List.of())
-        )).toList();
+    private static final class FishboneDiagramAcc {
+        final String groupId;
+        final String categoryName;
+        final String effectText;
+        final Map<String, FishboneBranchAcc> branches = new LinkedHashMap<>();
+
+        FishboneDiagramAcc(String groupId, String categoryName, String effectText) {
+            this.groupId = groupId;
+            this.categoryName = categoryName;
+            this.effectText = effectText;
+        }
+    }
+
+    private static final class FishboneBranchAcc {
+        final String id;
+        final String side;
+        final String category;
+        final String label;
+        final List<FishboneCause> causes = new ArrayList<>();
+
+        FishboneBranchAcc(String id, String side, String category, String label) {
+            this.id = id;
+            this.side = side;
+            this.category = category;
+            this.label = label;
+        }
     }
 
     private List<SummaryDetailRow> loadSummaryDetails(String flowId, String methodType) {

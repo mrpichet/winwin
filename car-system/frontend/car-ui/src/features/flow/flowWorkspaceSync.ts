@@ -250,7 +250,26 @@ export function hydrateFlowWorkspace(
     }
 
     if (ws.fiveWhys) {
-      writeStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhys}${flowId}`, ws.fiveWhys);
+      const hasGrouped = ws.fiveWhys.steps.some((s) => Boolean(s.groupId));
+      if (hasGrouped) {
+        const byGroup: Record<string, { problemStatement: string; steps: { id: string; question: string; answer: string }[] }> = {};
+        for (const step of ws.fiveWhys.steps) {
+          const gid = step.groupId ?? 'default';
+          byGroup[gid] ??= {
+            problemStatement: step.problemStatement ?? ws.fiveWhys.problemStatement,
+            steps: [],
+          };
+          byGroup[gid].steps.push({ id: step.id, question: step.question, answer: step.answer });
+        }
+        const first = Object.values(byGroup)[0];
+        writeStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhys}${flowId}`, {
+          problemStatement: first?.problemStatement ?? ws.fiveWhys.problemStatement,
+          steps: first?.steps ?? [],
+          byGroup,
+        });
+      } else {
+        writeStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhys}${flowId}`, ws.fiveWhys);
+      }
     }
 
     if (ws.fishboneDetails.length > 0) {
@@ -263,6 +282,12 @@ export function hydrateFlowWorkspace(
 
     if (ws.step6FmeaRows.length > 0) {
       writeStorageJson(`${FLOW_STORAGE_KEYS.step6Fmea}${flowId}`, ws.step6FmeaRows);
+    }
+
+    if (Array.isArray(ws.actionProposals) && ws.actionProposals.length > 0) {
+      for (const ap of ws.actionProposals) {
+        writeStorageJson(`${FLOW_STORAGE_KEYS.actionProposal}${flowId}:${ap.apId}`, ap);
+      }
     }
   } finally {
     hydrating = false;
@@ -333,7 +358,32 @@ export function collectFlowWorkspacePayload(
       }))
     : [];
 
-  const fiveWhys = readStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhys}${flowId}`) as FiveWhysState | null;
+  const rawFiveWhys = readStorageJson(`${FLOW_STORAGE_KEYS.step6FiveWhys}${flowId}`) as FiveWhysState | null;
+  const fiveWhys = rawFiveWhys
+    ? rawFiveWhys.byGroup
+      ? {
+          problemStatement: rawFiveWhys.problemStatement,
+          steps: Object.entries(rawFiveWhys.byGroup).flatMap(([groupId, entry]) =>
+            entry.steps.map((s) => ({
+              id: s.id,
+              question: s.question,
+              answer: s.answer,
+              groupId,
+              problemStatement: entry.problemStatement,
+            })),
+          ),
+        }
+      : {
+          problemStatement: rawFiveWhys.problemStatement,
+          steps: rawFiveWhys.steps.map((s) => ({
+            id: s.id,
+            question: s.question,
+            answer: s.answer,
+            groupId: null,
+            problemStatement: rawFiveWhys.problemStatement,
+          })),
+        }
+    : null;
   const fishboneDetails =
     (readStorageJson(`${FLOW_STORAGE_KEYS.step6FishboneDetails}${flowId}`) as CarSummaryDetailRow[] | null)?.map((r) => ({
       ...r,

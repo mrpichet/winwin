@@ -414,9 +414,7 @@ public class JpaFlowRepository implements FlowRepository {
     }
 
     private void deleteWorkspaceDetails(String flowId) {
-        delete("delete from JpaFlowFishboneCause e where e.id.flowId = :id", flowId);
-        delete("delete from JpaFlowFishboneBranch e where e.id.flowId = :id", flowId);
-        delete("delete from JpaFlowFishboneDiagram e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowFishbone e where e.id.flowId = :id", flowId);
         delete("delete from JpaFlowFiveWhysStep e where e.id.flowId = :id", flowId);
         delete("delete from JpaFlowRcSummaryDetail e where e.id.flowId = :id", flowId);
         delete("delete from JpaFlowStep6Fmea e where e.id.flowId = :id", flowId);

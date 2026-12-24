@@ -19,6 +19,7 @@ export interface CarSummaryDetailTableProps {
   defaultTopic: string;
   defaultActionLevel: SummaryActionLevel;
   rows: readonly CarSummaryDetailRow[];
+  existingActionProposals?: readonly string[];
   canEdit: boolean;
   onChange: (next: CarSummaryDetailRow[]) => void;
 }
@@ -33,6 +34,7 @@ export function CarSummaryDetailTable({
   defaultTopic,
   defaultActionLevel,
   rows,
+  existingActionProposals,
   canEdit,
   onChange,
 }: CarSummaryDetailTableProps) {
@@ -65,7 +67,10 @@ export function CarSummaryDetailTable({
   const addActionProposal = (index: number) => {
     const current = rows[index];
     if (!current) return;
-    const code = nextActionProposalId(rows.map((r) => r.actionProposals));
+    const code = nextActionProposalId([
+      ...rows.map((r) => r.actionProposals),
+      existingActionProposals,
+    ]);
     patchRow(index, { actionProposals: [...(current.actionProposals ?? []), code] });
   };
 

@@ -1091,6 +1091,20 @@ ol.stack {
   gap: var(--space-2);
 }
 
+.score-table th,
+.score-table td {
+  vertical-align: middle;
+}
+
+.score-table th.num,
+.score-table td.num {
+  text-align: center;
+}
+
+.score-table input.cell-input.num {
+  text-align: center;
+}
+
 .span-all {
   grid-column: 1 / -1;
 }

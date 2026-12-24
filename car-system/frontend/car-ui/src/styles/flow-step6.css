@@ -412,6 +412,17 @@
   gap: var(--space-3);
 }
 
+.car-info-form .field {
+  margin-bottom: 0;
+}
+
+.flow-step .car-info-form .field:has(> input, > select, > textarea):not(:has(> .error-text))::after,
+.car-info-form .field::after {
+  content: none;
+  display: none;
+  min-height: 0;
+}
+
 .car-info-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -422,7 +433,14 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-3);
-  align-items: end;
+  align-items: start;
+}
+
+.car-info-grid-4 input:not([type='checkbox'], [type='radio']),
+.car-info-grid-4 .car-effort-metric-box {
+  height: 2.5rem;
+  min-height: 2.5rem;
+  box-sizing: border-box;
 }
 
 @media (max-width: 900px) {
@@ -567,6 +585,59 @@ input.car-member-input {
 .rc-tab-btn-active .rc-tab-count {
   background: var(--surface);
   color: var(--info);
+}
+
+.rc-tab-btn-incomplete {
+  border-color: var(--danger);
+}
+
+.rc-tab-warn-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--warning);
+  box-shadow: 0 0 0 2px var(--surface);
+  flex-shrink: 0;
+}
+
+.rc-tab-btn-incomplete .rc-tab-warn-dot {
+  background: var(--danger);
+}
+
+.step6-validation-banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.step6-validation-banner-title {
+  margin: 0;
+  font-weight: var(--font-weight-semibold);
+}
+
+.step6-validation-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.step6-validation-jump {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+  margin-right: var(--space-1);
+}
+
+.step6-validation-jump:hover {
+  opacity: 0.8;
 }
 
 /* ---------- Step 6: Real Interactive SVG Fishbone (6M) Diagram ---------- */

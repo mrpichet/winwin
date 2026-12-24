@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { generateRootCause, resetRootCause, saveCauses, saveRootCause } from '../../../api/flowApi';
+import { useToast } from '../../../app/toast';
 import {
   formatCarCode,
   METHOD_LABEL,
@@ -23,7 +24,10 @@ import { FishboneDiagramSection } from './step6/FishboneDiagramSection';
 import { FiveWhysWaterfallSection } from './step6/FiveWhysWaterfallSection';
 import { FmeaGroupedTableSection } from './step6/FmeaGroupedTableSection';
 import { Step6MethodSelector } from './step6/Step6MethodSelector';
+import { validateStep6Completion } from './step6/step6Validation';
 import {
+  buildInitialFishboneDetails,
+  buildInitialFiveWhysDetails,
   createFishboneDiagramFromItems,
   createFiveWhysFromItems,
   createFmeaRowsFromItems,
@@ -248,6 +252,8 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
   );
   const [useLlm, setUseLlm] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [showValidationSummary, setShowValidationSummary] = useState(false);
+  const toast = useToast();
   const { busy, errors, run } = useStepSave();
 
   const effectiveTab: RootCauseMethod | null =
@@ -263,6 +269,36 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
     [flow.id, fmeaSelectedInStep4],
   );
   const defaultSummaryLevel = flow.level === 'ORGANIZATION' ? 'Organization' : 'Project';
+  const allUsedActionProposals = useMemo(
+    () => [
+      ...fishboneDetails.flatMap((r) => r.actionProposals ?? []),
+      ...fiveWhysDetails.flatMap((r) => r.actionProposals ?? []),
+      ...fmeaRows.flatMap((r) => r.actionProposals),
+    ],
+    [fishboneDetails, fiveWhysDetails, fmeaRows],
+  );
+
+  const liveValidation = useMemo(
+    () =>
+      validateStep6Completion({
+        selectedMethods,
+        fishboneDiagrams,
+        fishboneDetails,
+        fiveWhysState,
+        fiveWhysDetails,
+        fmeaRows,
+        fmeaSelectedInStep4,
+      }),
+    [
+      selectedMethods,
+      fishboneDiagrams,
+      fishboneDetails,
+      fiveWhysState,
+      fiveWhysDetails,
+      fmeaRows,
+      fmeaSelectedInStep4,
+    ],
+  );
 
   const toggleMethod = (id: RootCauseMethod) => {
     setSelectedMethods((prev) => {
@@ -309,22 +345,21 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
 
   const addFmeaRow = () => {
     const nextNum = String(fmeaRows.length + 1).padStart(2, '0');
-    const matchedCat = categories[fmeaRows.length % Math.max(1, categories.length)];
-    const step4Entry =
-      matchedCat && isFmeaSelectedInStep4(flow.id) ? loadFmeaScores(flow.id)[matchedCat.groupId] : undefined;
     updateFmea([
       ...fmeaRows,
       {
         id: `fmea-${String(Date.now())}-${nextNum}`,
-        groupId: matchedCat?.groupId,
-        processStep: matchedCat?.name ?? flow.title,
+        processStep: '',
         failureMode: '',
         effect: '',
-        severity: step4Entry?.severity ?? 5,
+        severity: 0,
         cause: '',
-        occurrence: step4Entry?.occurrence ?? 5,
-        detection: step4Entry?.detection ?? 5,
+        occurrence: 0,
+        detection: 0,
         actionProposals: [],
+        recalcSeverity: null,
+        recalcOccurrence: null,
+        recalcDetection: null,
       },
     ]);
   };
@@ -337,9 +372,18 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
     nextFmea: { value: FmeaTableRow[] },
   ) => {
     if (method === 'FISHBONE') {
-      for (const cat of categories) {
-        nextFishbone[cat.groupId] = createFishboneDiagramFromItems(cat.groupId, cat.name, items);
-      }
+      categories.forEach((cat, idx) => {
+        const group = flow.groups.find((g) => g.id === cat.groupId);
+        const ids = new Set(group?.problemIds ?? []);
+        const problemNames = flow.problems
+          .filter((p) => ids.has(p.id))
+          .map((p) => p.name)
+          .filter((n) => n.trim().length > 0);
+        nextFishbone[cat.groupId] = createFishboneDiagramFromItems(cat.groupId, cat.name, items, {
+          useProvidedItems: idx === 0 && categories.length === 1 && items.length > 0,
+          problemNames,
+        });
+      });
     } else if (method === 'FIVE_WHYS') {
       nextFiveWhys.value = createFiveWhysFromItems(flow, items);
     } else {
@@ -386,6 +430,12 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
       updateFishbone(outcome.nextFishbone);
       updateFiveWhys(outcome.nextFiveWhys);
       updateFmea(outcome.nextFmea);
+      if (selectedMethods.includes('FISHBONE')) {
+        updateFishboneDetails(buildInitialFishboneDetails(outcome.latestFlow, outcome.nextFishbone));
+      }
+      if (selectedMethods.includes('FIVE_WHYS')) {
+        updateFiveWhysDetails(buildInitialFiveWhysDetails(outcome.latestFlow, outcome.nextFiveWhys));
+      }
       onSaved(outcome.latestFlow, false);
     }
   };
@@ -429,6 +479,31 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
   };
 
   const submit = async () => {
+    const report = validateStep6Completion({
+      selectedMethods,
+      fishboneDiagrams,
+      fishboneDetails,
+      fiveWhysState,
+      fiveWhysDetails,
+      fmeaRows,
+      fmeaSelectedInStep4,
+    });
+
+    if (!report.isValid) {
+      setShowValidationSummary(true);
+      if (report.firstIncompleteMethod) {
+        setActiveTab(report.firstIncompleteMethod);
+      }
+      const firstResult = report.methodResults[0];
+      const summaryMessage = firstResult
+        ? `กรุณากรอกข้อมูล ${firstResult.label} ให้ครบถ้วน (${firstResult.issues[0] ?? 'ยังมีช่องที่ยังไม่ครบ'})`
+        : (report.generalIssues[0] ?? 'กรุณากรอกข้อมูลการวิเคราะห์สาเหตุรากให้ครบถ้วนก่อนไปขั้นถัดไป');
+      toast.show(summaryMessage, 'error', 5000);
+      return;
+    }
+
+    setShowValidationSummary(false);
+
     const check: FieldErrors = {};
     if (selectedMethods.length === 0) {
       check.methods = 'กรุณาเลือกวิธีวิเคราะห์สาเหตุอย่างน้อย 1 วิธี';
@@ -542,6 +617,38 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
         {/* CAR Information & CAR Team Member Header (shared above all 3 methods) */}
         <CarInformationSection state={carInfo} canEdit={flow.canEdit} onChange={updateCarInfo} />
 
+        {/* Validation Summary Banner when user attempts to proceed with incomplete methods */}
+        {showValidationSummary && !liveValidation.isValid && (
+          <div
+            className="banner banner-danger step6-validation-banner"
+            role="alert"
+            data-testid="step6-validation-summary"
+          >
+            <p className="step6-validation-banner-title">
+              กรุณากรอกข้อมูลการวิเคราะห์สาเหตุรากให้ครบทุกวิธีที่เลือกก่อนไปขั้นถัดไป:
+            </p>
+            <ul className="step6-validation-list">
+              {liveValidation.generalIssues.map((msg, idx) => (
+                <li key={`gen-${String(idx)}`}>{msg}</li>
+              ))}
+              {liveValidation.methodResults.map((res) => (
+                <li key={res.method} data-testid={`step6-validation-item-${res.method}`}>
+                  <button
+                    type="button"
+                    className="step6-validation-jump"
+                    onClick={() => {
+                      setActiveTab(res.method);
+                    }}
+                  >
+                    {res.label}
+                  </button>
+                  <span>: {res.issues.join(' • ')}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* Tabbed Output Area for Selected Methods */}
         {selectedMethods.length === 0 || !effectiveTab ? (
           <p className="banner banner-warning" data-testid="rc-no-methods">
@@ -552,6 +659,8 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
             <div className="rc-tab-bar" role="tablist" aria-label="แท็บผลวิเคราะห์สาเหตุราก" data-testid="rc-output-tabs">
               {selectedMethods.map((method) => {
                 const isActive = effectiveTab === method;
+                const methodIssues = liveValidation.issuesByMethod[method] ?? [];
+                const isIncomplete = methodIssues.length > 0;
                 const countLabel =
                   method === 'FISHBONE'
                     ? `${String(categories.length)} แผนผัง`
@@ -566,7 +675,7 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
                     id={`rc-tab-${method}`}
                     aria-selected={isActive}
                     aria-controls={`rc-panel-${method}`}
-                    className={`rc-tab-btn${isActive ? ' rc-tab-btn-active' : ''}`}
+                    className={`rc-tab-btn${isActive ? ' rc-tab-btn-active' : ''}${showValidationSummary && isIncomplete ? ' rc-tab-btn-incomplete' : ''}`}
                     data-testid={`rc-tab-${method}`}
                     onClick={() => {
                       setActiveTab(method);
@@ -574,6 +683,14 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
                   >
                     <span>{METHOD_LABEL[method]}</span>
                     <span className="rc-tab-count">{countLabel}</span>
+                    {isIncomplete && (
+                      <span
+                        className="rc-tab-warn-dot"
+                        data-testid={`rc-tab-warn-${method}`}
+                        title={`ข้อมูลยังไม่ครบถ้วน: ${methodIssues.join(', ')}`}
+                        aria-label={`ข้อมูล ${METHOD_LABEL[method]} ยังไม่ครบถ้วน`}
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -662,6 +779,7 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
                         defaultTopic={categories[0]?.name ?? flow.title}
                         defaultActionLevel={defaultSummaryLevel}
                         rows={fishboneDetails}
+                        existingActionProposals={allUsedActionProposals}
                         canEdit={flow.canEdit}
                         onChange={updateFishboneDetails}
                       />
@@ -671,6 +789,8 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
                   {method === 'FIVE_WHYS' && (
                     <div className="stack">
                       <FiveWhysWaterfallSection
+                        flowCode={formatCarCode(flow.code)}
+                        categories={categories}
                         state={fiveWhysState}
                         canEdit={flow.canEdit}
                         onChange={updateFiveWhys}
@@ -678,9 +798,10 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
                       <CarSummaryDetailTable
                         flowId={flow.id}
                         testIdPrefix="five-whys"
-                        defaultTopic={fiveWhysState.problemStatement || flow.title}
+                        defaultTopic={categories[0]?.name ?? flow.title}
                         defaultActionLevel={defaultSummaryLevel}
                         rows={fiveWhysDetails}
+                        existingActionProposals={allUsedActionProposals}
                         canEdit={flow.canEdit}
                         onChange={updateFiveWhysDetails}
                       />
@@ -691,6 +812,7 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
                     <FmeaGroupedTableSection
                       flowId={flow.id}
                       rows={fmeaRows}
+                      existingActionProposals={allUsedActionProposals}
                       canEdit={flow.canEdit}
                       showPreventiveMitigation={fmeaSelectedInStep4}
                       onChange={updateFmea}

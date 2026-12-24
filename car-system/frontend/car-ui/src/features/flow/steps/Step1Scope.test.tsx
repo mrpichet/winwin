@@ -6,7 +6,7 @@ import { ToastProvider } from '../../../app/toast';
 import { Step1Scope } from './Step1Scope';
 
 const mockListProjects = vi.fn<() => Promise<Project[]>>();
-const mockCreateFlow = vi.fn<() => Promise<FlowDetail>>();
+const mockCreateFlow = vi.fn<(body: unknown) => Promise<FlowDetail>>();
 
 vi.mock('../stepKit', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../stepKit')>();
@@ -17,7 +17,7 @@ vi.mock('../stepKit', async (importOriginal) => {
 });
 
 vi.mock('../../../api/flowApi', () => ({
-  createFlow: () => mockCreateFlow(),
+  createFlow: (body: unknown) => mockCreateFlow(body),
   saveScope: vi.fn(),
 }));
 
@@ -114,5 +114,66 @@ describe('Step1Scope (Organization vs Project separation)', () => {
     expect(singleCb.checked).toBe(false);
     expect(screen.queryByTestId('single-problem-section')).toBeNull();
     expect(screen.getByTestId('technique-selector')).toBeDefined();
+  });
+
+  it('Organization CAR: เลือกเฉพาะ Period โดยไม่เลือกโครงการ → ส่ง mode DATE_RANGE เพื่อดึงปัญหาทุกโครงการในช่วงวันที่นั้น', async () => {
+    const onSaved = vi.fn();
+    mockCreateFlow.mockResolvedValue({
+      id: 'flow-period-1',
+      code: 'CAR-2026-0099',
+      title: 'CAR ไตรมาส 1',
+      level: 'ORGANIZATION',
+      scope: { level: 'ORGANIZATION', mode: 'DATE_RANGE', projectCodes: [], from: '2026-01-01', to: '2026-03-31' },
+      technique: 'PARETO',
+      alpha: 0.05,
+      problems: [],
+      columnOrder: [],
+      groups: [],
+      weights: {},
+      selection: null,
+      rootCause: null,
+      causes: [],
+      actions: [],
+      actionsConfirmed: false,
+      effectiveness: null,
+      analysis: null,
+      proposal: null,
+      completedStep: 1,
+      version: 1,
+      createdBy: 'u-system',
+      createdAt: '2026-03-31T00:00:00Z',
+      updatedAt: '2026-03-31T00:00:00Z',
+      canEdit: true,
+      llmAvailable: false,
+    });
+
+    render(
+      <ToastProvider>
+        <Step1Scope flow={null} initialCategory="organization" onSaved={onSaved} />
+      </ToastProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('flow-title')).toBeDefined();
+    });
+
+    fireEvent.change(screen.getByTestId('flow-title'), { target: { value: 'CAR ไตรมาส 1' } });
+    fireEvent.change(screen.getByTestId('period-from'), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByTestId('period-to'), { target: { value: '2026-03-31' } });
+    fireEvent.change(screen.getByTestId('process-select'), { target: { value: 'WIP-SE' } });
+    fireEvent.click(screen.getByTestId('step-next'));
+
+    await waitFor(() => {
+      expect(mockCreateFlow).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'ORGANIZATION',
+          mode: 'DATE_RANGE',
+          projectCodes: [],
+          from: '2026-01-01',
+          to: '2026-03-31',
+        }),
+      );
+    });
+    expect(onSaved).toHaveBeenCalled();
   });
 });

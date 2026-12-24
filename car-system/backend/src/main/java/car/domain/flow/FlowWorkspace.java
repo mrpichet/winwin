@@ -117,7 +117,9 @@ public record FlowWorkspace(
     public record FiveWhysStep(
             String id,
             String question,
-            String answer
+            String answer,
+            String groupId,
+            String problemStatement
     ) {
     }
 

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mapWorksheetValues, readActiveWorksheetRows } from './problemImport.ts';
+import {
+  autoMatchColumns,
+  buildRowsFromMapping,
+  extractWorksheetSnapshot,
+  mapWorksheetValues,
+  readActiveWorksheetRows,
+} from './problemImport.ts';
 import {
   selectedValidProblemImportRows,
   selectAllProblemImportRows,
@@ -98,6 +104,42 @@ test('reads displayed worksheet text and derives the real row number from its ad
   delete globalThis.Excel;
 });
 
+test('auto-matches reordered columns and ignores extra columns cleanly', () => {
+  const parsed = mapWorksheetValues([
+    ['Reported Date', 'Weight', 'Project Code', 'Extra Remark', 'Problem Name', 'Frequency', 'Category', 'Description'],
+    ['2026-01-15', '2.5', 'PRJ-A', 'ignore me', 'Broken build', '4', 'Quality', 'Build fails'],
+  ], 'A1:H2');
+
+  assert.equal(parsed.error, null);
+  assert.deepEqual(parsed.ignoredHeaders, ['Reported Date', 'Extra Remark']);
+  assert.deepEqual(parsed.rows, [{
+    rowNumber: 2,
+    problemName: 'Broken build',
+    category: 'Quality',
+    description: 'Build fails',
+    frequency: '4',
+    weight: '2.5',
+    projectId: 'PRJ-A',
+  }]);
+});
+
+test('supports custom manual column mapping for non-standard headers', () => {
+  const snapshot = extractWorksheetSnapshot([
+    ['หัวข้อ', 'จำนวน', 'คะแนน', 'หมายเหตุ'],
+    ['Deploy fail', '5', '3', 'note'],
+  ], 'A1:D2');
+  assert.equal(snapshot.error, null);
+  const auto = autoMatchColumns(snapshot.headers);
+  const custom = { ...auto, problemName: 0, frequency: 1, weight: 2 };
+  const built = buildRowsFromMapping(snapshot, custom);
+
+  assert.equal(built.error, null);
+  assert.deepEqual(built.ignoredHeaders, ['หมายเหตุ']);
+  assert.equal(built.rows[0].problemName, 'Deploy fail');
+  assert.equal(built.rows[0].frequency, '5');
+  assert.equal(built.rows[0].weight, '3');
+});
+
 test('rejects oversized worksheet ranges before loading cell contents', async () => {
   const loads = [];
   const range = {
@@ -115,7 +157,7 @@ test('rejects oversized worksheet ranges before loading cell contents', async ()
 
   const result = await readActiveWorksheetRows();
 
-  assert.equal(result.error, 'The active worksheet must contain no more than 500 data rows and seven columns.');
+  assert.equal(result.error, 'The active worksheet must contain no more than 500 data rows and 50 columns.');
   assert.deepEqual(loads, ['address, rowCount, columnCount']);
   delete globalThis.Excel;
 });

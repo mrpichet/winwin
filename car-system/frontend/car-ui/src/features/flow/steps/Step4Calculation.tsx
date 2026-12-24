@@ -1,6 +1,7 @@
-import { useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { saveCalculation } from '../../../api/flowApi';
 import type { FlowDetail } from '../../../api/flowTypes';
+import { useToast } from '../../../app/toast';
 import { formatNumber } from '../../../lib/format';
 import {
   formatSelectedTechniques,
@@ -15,7 +16,7 @@ import { FmeaOutput } from './step4/FmeaOutput';
 import { HistogramOutput } from './step4/HistogramOutput';
 import { ParetoOutput } from './step4/ParetoOutput';
 import { PickChartOutput } from './step4/PickChartOutput';
-import { loadPrimaryTechnique, savePrimaryTechnique } from './step4/step4Storage';
+import { loadFmeaScores, loadPrimaryTechnique, savePrimaryTechnique } from './step4/step4Storage';
 import type { PreviewScoreRow, TechniqueOutputProps } from './step4/types';
 
 const TECHNIQUE_OUTPUT_COMPONENTS: Record<AnalysisTechnique, ComponentType<TechniqueOutputProps>> = {
@@ -79,10 +80,26 @@ export function Step4Calculation({
     Object.fromEntries(flow.groups.map((g) => [g.id, flow.weights[g.id] === undefined ? '' : String(flow.weights[g.id])])),
   );
   const { busy, errors, run } = useStepSave();
+  const toast = useToast();
   const rows = previewScores(flow, weights);
   const numeric = Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, toNumber(v)]));
   const dirty = flow.groups.some((g) => numeric[g.id] !== flow.weights[g.id]);
   const analysis = flow.completedStep >= 4 && !dirty ? flow.analysis : null;
+
+  useEffect(() => {
+    if (!selectionError) return;
+    const timer = window.setTimeout(() => {
+      setSelectionError(null);
+    }, 5000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [selectionError]);
+
+  const showStep4Error = (message: string) => {
+    setSelectionError(message);
+    toast.show(message, 'error', 5000);
+  };
 
   const choosePrimary = (techId: AnalysisTechnique) => {
     setLocalPrimary(techId);
@@ -100,12 +117,25 @@ export function Step4Calculation({
 
   const handleContinue = () => {
     if (!analysis) {
-      setSelectionError('กรุณากดปุ่ม “คำนวณ” ด้านบนก่อนไปขั้นถัดไป');
+      showStep4Error('กรุณากดปุ่ม “คำนวณ” ด้านบนก่อนไปขั้นถัดไป');
       return;
     }
     if (!activePrimary) {
-      setSelectionError('กรุณาเลือกผลลัพธ์จากเทคนิค 1 รายการเพื่อใช้ส่งต่อไปขั้นที่ 5');
+      showStep4Error('กรุณาเลือกผลลัพธ์จากเทคนิค 1 รายการเพื่อใช้ส่งต่อไปขั้นที่ 5');
       return;
+    }
+    if (activePrimary === 'FMEA') {
+      const fmeaScores = loadFmeaScores(flow.id);
+      const incomplete = rows.filter((r) => {
+        const entry = fmeaScores[r.id];
+        return !entry || entry.severity === null || entry.occurrence === null || entry.detection === null;
+      });
+      if (incomplete.length > 0) {
+        showStep4Error(
+          `กรุณากรอกค่า Severity (S), Occurrence (O) และ Detection (D) ในตาราง FMEA ให้ครบทุกหมวดก่อนไปขั้นถัดไป)`,
+        );
+        return;
+      }
     }
     savePrimaryTechnique(flow.id, activePrimary);
     onPrimaryTechniqueChange?.(activePrimary);
@@ -147,7 +177,7 @@ export function Step4Calculation({
 
       <fieldset disabled={!flow.canEdit} className="stack">
         <div className="table-wrap">
-          <table className="table table-compact" data-testid="score-table">
+          <table className="table table-compact score-table" data-testid="score-table">
             <caption>Score = ความถี่ × น้ำหนัก (เรียงจากมากไปน้อย)</caption>
             <thead>
               <tr>

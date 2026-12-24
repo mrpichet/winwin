@@ -66,6 +66,9 @@ public record FlowScope(CarLevel level, ScopeMode mode, List<String> projectCode
                 }
             }
         }
+        if (mode == ScopeMode.PROJECTS && from != null && to != null) {
+            validateRange(errors);
+        }
         // Step 3: โครงการต้องมีอยู่จริง
         for (String code : projectCodes) {
             if (!knownProjects.contains(code)) {
@@ -92,9 +95,12 @@ public record FlowScope(CarLevel level, ScopeMode mode, List<String> projectCode
      * @return true ถ้าอยู่ในขอบเขต
      */
     public boolean includes(ProblemRecord record) {
-        // Step 1: ตามวิธีกำหนดขอบเขต
+        // Step 1: ตามวิธีกำหนดขอบเขต (PROJECTS สามารถกรองช่วงวันที่ Period ร่วมด้วยได้เมื่อระบุ from/to)
         return switch (mode) {
-            case PROJECTS -> projectCodes.contains(record.projectCode());
+            case PROJECTS -> projectCodes.contains(record.projectCode())
+                    && (from == null || to == null
+                    || (record.occurredOn() != null && !record.occurredOn().isBefore(from)
+                    && !record.occurredOn().isAfter(to)));
             case DATE_RANGE -> record.occurredOn() != null && !record.occurredOn().isBefore(from)
                     && !record.occurredOn().isAfter(to);
         };

@@ -82,11 +82,17 @@ export function Step1Scope({
 }) {
   // Step 1: state ของฟอร์ม, metadata ขั้นที่ 1 และเทคนิคที่เลือก
   const [form, setForm] = useState<ScopeInput>(() => initial(flow, initialCategory));
-  const [meta, setMeta] = useState<Step1Metadata>(() =>
-    flow
-      ? loadStep1Metadata(flow.id, flow.level, flow.scope.projectCodes)
-      : defaultStep1Metadata(form.level),
-  );
+  const [meta, setMeta] = useState<Step1Metadata>(() => {
+    if (flow) {
+      const loaded = loadStep1Metadata(flow.id, flow.level, flow.scope.projectCodes);
+      return {
+        ...loaded,
+        periodFrom: loaded.periodFrom || flow.scope.from || '',
+        periodTo: loaded.periodTo || flow.scope.to || '',
+      };
+    }
+    return defaultStep1Metadata(form.level);
+  });
   const [selectedTechniques, setSelectedTechniques] = useState<AnalysisTechnique[]>(() => {
     if (initialSelectedTechniques) return [...initialSelectedTechniques];
     return flow ? loadSelectedTechniques(flow.id) : [...DEFAULT_ANALYSIS_TECHNIQUES];
@@ -113,13 +119,15 @@ export function Step1Scope({
   // Step 2: บันทึก (ตรวจข้อมูล, บันทึก backend และซิงก์ metadata + selectedTechniques)
   // กรณี Single Problem: auto-fill ขั้น 2–5 ลง backend อัตโนมัติเพื่อให้ข้ามไปวิเคราะห์สาเหตุรากได้ทันที
   const submit = async () => {
+    const hasFullPeriod = Boolean(meta.periodFrom && meta.periodTo);
+    const useDateRangeAllProjects = isOrganization && form.projectCodes.length === 0 && hasFullPeriod;
     const body: ScopeInput = {
       ...form,
       title: form.title.trim(),
-      mode: 'PROJECTS',
-      projectCodes: form.projectCodes,
-      from: null,
-      to: null,
+      mode: useDateRangeAllProjects ? 'DATE_RANGE' : 'PROJECTS',
+      projectCodes: useDateRangeAllProjects ? [] : form.projectCodes,
+      from: hasFullPeriod ? meta.periodFrom : null,
+      to: hasFullPeriod ? meta.periodTo : null,
       technique: 'PARETO',
     };
     const validationErrors = validateScope(
@@ -291,6 +299,11 @@ export function Step1Scope({
               />
             </FormField>
           </div>
+          {isOrganization && !periodInvalid && (
+            <p className="hint" data-testid="period-all-projects-hint">
+              หากระบุ Period (Date from – Date to) โดยไม่เลือกโครงการ ระบบจะดึงปัญหาจากทุกโครงการในช่วงวันที่นั้นให้อัตโนมัติ
+            </p>
+          )}
         </fieldset>
 
         <fieldset className="problem-type-fieldset" data-testid="problem-type-section">

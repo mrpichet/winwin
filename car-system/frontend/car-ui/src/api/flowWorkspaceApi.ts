@@ -66,6 +66,8 @@ export interface FiveWhysStepDto {
   id: string;
   question: string;
   answer: string;
+  groupId?: string | null;
+  problemStatement?: string | null;
 }
 
 export interface FiveWhysDto {

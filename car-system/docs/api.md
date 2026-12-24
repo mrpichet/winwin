@@ -214,18 +214,21 @@ Content-Type: `application/problem+json` ทุกกรณีมีฟิลด
 | PUT | `/flows/{id}/causes` | `{version, causes: [{id, text, kind: OCCURRENCE|ESCAPE, rootCauseItemId?}]}` | 7 |
 | PUT | `/flows/{id}/actions` | `{version, actions: [{id, title, details, ownerId, dueDate, causeIds[]}], confirm: true}` | 8 |
 | PUT | `/flows/{id}/effectiveness` | `{version, measures: [{id, metric, before, after, lowerIsBetter}], checkedOn, conclusion?}` | 9 |
+| GET | `/flows/workspaces/summary` | – → สรุป metadata ขั้น 1 และวันประชุม CAR สำหรับแสดงในหน้ารายการ 3 ฐานข้อมูล | 1, 6 |
+| GET | `/flows/{id}/workspace` | – → โหลดข้อมูล relational ของ Step 1 / 4 / 6 และ Action Proposals ทั้งหมด | 1, 4, 6 |
+| PUT | `/flows/{id}/workspace` | `FlowWorkspaceDto` → บันทึก metadata ขั้น 1, เทคนิคขั้น 4 (FMEA/Pick Chart), ข้อมูลขั้น 6 (CAR Info, Team, Fishbone, 5 Whys, Summary Detail, Step 6 FMEA) ลง SQL Server | 1, 4, 6 |
+| GET | `/flows/{id}/action-proposals/{apId}` | – → โหลดรายละเอียด Action Proposal (`AP#01`, `AP#02`, ...) | 6 (AP) |
+| PUT | `/flows/{id}/action-proposals/{apId}` | `ActionProposalDto` → บันทึก/อัปเดตรายละเอียด Action Proposal ลงตาราง `flow_action_proposal` | 6 (AP) |
 
-การนำเข้าปัญหาใช้ไฟล์ `.xlsx` หรือ Excel Add-in ได้ โดยทั้งสองช่องทางส่งข้อมูลไปยัง service เดียวกัน:
+การนำเข้าปัญหาผ่าน Excel Add-in ส่งข้อมูลไปยัง `/flows/{id}/problems/import/preview` และ `/flows/{id}/problems/import`:
 
-- คอลัมน์ใน worksheet ต้องเรียง `ID | Problem Name | Category | Description | Frequency | Weight | Project ID`; `ID` ใช้ตรวจรูปแบบเท่านั้นและไม่ถูกส่งให้ backend ระบบสร้างรหัสใหม่
-- ใน CAR Web ผู้ใช้เลือกแถวหลังดู preview ได้; เฉพาะแถวที่เลือกเท่านั้นที่ส่งไปตรวจสอบและยืนยันนำเข้า. การตรวจ required fields เช่น `Problem Name`, `Frequency` และ `Weight` เป็นกติกาของ import ไม่ใช่เงื่อนไขการ export
-- `frequency` ต้องเป็นจำนวนเต็มตามกฎ Step 2; `weight` ส่งเป็นข้อความตัวเลขเพื่อรักษาทศนิยม และฐานข้อมูลเก็บเป็น `DECIMAL(38,18)`. ใน Excel Add-in ให้ตั้งรูปแบบเซลล์ Weight เป็น Text เมื่อจำเป็นต้องเก็บเกิน 15 significant digits (ข้อจำกัดความแม่นยำของตัวเลขใน Excel)
-- `category` เป็นข้อความอิสระตามการเลือกของโครงการนี้ ไม่มี Category catalogue ให้ตรวจเทียบ
-- `projectId` ต้องอ้างถึงโครงการที่ active และอยู่ใน scope ของ CAR
-- Preview ไม่บันทึก; confirmation ตรวจซ้ำทั้งชุดและบันทึกแบบ transaction ผ่าน `CarFlowService` และ repository เดิม; validation error ตอบ `422` พร้อมผลรายแถว ไม่มี partial import
-- Web จำกัดไฟล์ `.xlsx` ไม่เกิน 10 MB และไม่เกิน 500 แถว; Add-in อ่าน active worksheet และจำกัด 500 แถว
+- Add-in อ่าน Active Worksheet รองรับสูงสุด **500 แถว** และ **50 คอลัมน์** — ไม่บังคับลำดับคอลัมน์และสามารถมีคอลัมน์อื่นปนอยู่ได้ ระบบจับคู่หัวคอลัมน์อัตโนมัติ (Auto-Match ทั้งไทยและอังกฤษ) ข้ามคอลัมน์ที่ไม่เกี่ยวข้อง และให้ผู้ใช้ปรับ **Column Mapping** เองได้
+- Add-in โหลด `version` ล่าสุดของ CAR ให้อัตโนมัติก่อน Preview/Confirm เพื่อป้องกัน 409 conflict และไม่มี dropdown เลือก actor แล้ว
+- `frequency` ต้องเป็นจำนวนเต็มตามกฎ Step 2; `weight` ส่งเป็นข้อความตัวเลขเพื่อรักษาทศนิยม (`DECIMAL(38,18)`); ใน Excel Add-in แนะนำตั้ง Format เซลล์ Weight เป็น Text หากมีนัยสำคัญเกิน 15 หลัก
+- `category` เป็นข้อความอิสระ; `projectId` ต้องอ้างถึงโครงการที่ active ในตาราง `car_project` และอยู่ในขอบเขตของ CAR
+- Preview ไม่บันทึก; confirmation ตรวจซ้ำทั้งชุดและบันทึกแบบ transaction ผ่าน `CarFlowService`; validation error ตอบ `422` พร้อมผลรายแถว ไม่มี partial import
 
-CAR Web ส่งออก CAR Flow แต่ละรายการเป็น workbook แยกไฟล์ตาม CAR code/name โดยมี worksheet สำหรับ Step 2 (Problem Table), Step 4 (Calculation and Analysis), Step 6 (Root Cause Analysis) และ Step 9 (Effectiveness Check). การส่งออกแสดงข้อมูลที่มีอยู่และเว้นช่องที่ยังไม่มีค่า โดยไม่ตรวจความครบถ้วนของขั้นตอน และไม่เพิ่ม endpoint หรือเปลี่ยนสัญญา API.
+CAR Web ส่งออก CAR Flow แต่ละรายการเป็นไฟล์ `.xlsx` แยกชีตครบตั้งแต่ **Step 1 ถึง Step 6**: `Step 1 Scope & Setup`, `Step 2 Problem Table`, `Step 3 Problem Grouping`, `Step 4 Calculation & Analysis` (รวม Pareto, Chi-square, Histogram, FMEA และ Pick Chart ไว้ในชีตเดียว), `Step 5 Problem Selection`, `Step 6 CAR Information`, แยกชีตตามวิธีที่เลือกในขั้นที่ 6 (`Step 6 - Fishbone (6M)`, `Step 6 - 5 Whys`, `Step 6 - FMEA`), และแยก **1 ชีตต่อ 1 Action Proposal (`AP#01`, `AP#02`, ...)** การส่งออกแสดงข้อมูลที่มีอยู่โดยไม่บังคับให้ทุกขั้นครบก่อน
 
 Add-in ต้องโฮสต์บน HTTPS origin เดียวกับ CAR Web/API เพื่อใช้ session cookie และ CSRF token เดิม โดย reverse proxy ต้องส่งต่อ `/api/v1` ไป backend และคง cookie/session headers ไว้ ไม่เปิด CORS แบบ wildcard. ระบบปัจจุบันไม่มีการยืนยันตัวตนจริง; actor selection เป็นการเลือกผู้กระทำใน session ไม่ใช่ authentication. อย่าเผยแพร่ Add-in สู่ผู้ใช้ภายนอกจนกว่าจะมี identity provider และการอนุญาตระดับผู้ใช้ที่เหมาะสม.
 

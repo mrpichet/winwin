@@ -32,6 +32,8 @@ export interface FiveWhysStepItem {
 export interface FiveWhysState {
   problemStatement: string;
   steps: FiveWhysStepItem[];
+  /** แยกแผนภาพ 5 Whys รายหมวดปัญหาตาม groupId ที่เลือกจากขั้นที่ 5 */
+  byGroup?: Record<string, { problemStatement: string; steps: FiveWhysStepItem[] }>;
 }
 
 export interface FmeaTableRow {

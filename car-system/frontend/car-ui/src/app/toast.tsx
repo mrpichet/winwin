@@ -11,7 +11,7 @@ interface ToastItem {
 
 interface ToastValue {
   /** แสดงข้อความแจ้ง. */
-  show: (text: string, tone?: ToastTone) => void;
+  show: (text: string, tone?: ToastTone, durationMs?: number) => void;
 }
 
 const ToastContext = createContext<ToastValue>({ show: () => undefined });
@@ -26,13 +26,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
   // Step 2: เพิ่มและลบอัตโนมัติ
-  const show = useCallback((text: string, tone: ToastTone = 'success') => {
+  const show = useCallback((text: string, tone: ToastTone = 'success', durationMs?: number) => {
     seq.current += 1;
     const id = seq.current;
     setItems((xs) => [...xs, { id, tone, text }]);
     setTimeout(() => {
       setItems((xs) => xs.filter((x) => x.id !== id));
-    }, tone === 'error' ? 8000 : 4000);
+    }, durationMs ?? (tone === 'error' ? 8000 : 4000));
   }, []);
   const value = useMemo(() => ({ show }), [show]);
   // Step 3: render พื้นที่แจ้งเตือน (polite สำหรับทั่วไป, assertive สำหรับ error)

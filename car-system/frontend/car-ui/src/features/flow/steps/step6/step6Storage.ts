@@ -75,24 +75,189 @@ export function getSelectedProblemCategories(flow: FlowDetail): { groupId: strin
   return [{ groupId: 'default', name: flow.title || 'ปัญหาหลัก' }];
 }
 
+interface CategoryTopicTemplate {
+  keywords: readonly string[];
+  fishbone: Partial<Record<FishboneCategory, string>>;
+  fiveWhys: readonly string[];
+}
+
+const CATEGORY_TOPIC_TEMPLATES: readonly CategoryTopicTemplate[] = [
+  {
+    keywords: ['requirement', 'ข้อกำหนด', 'ความต้องการ', 'scope', 'ขอบเขต', 'srs'],
+    fishbone: {
+      MAN: 'ผู้เกี่ยวข้องฝั่งลูกค้าและทีมพัฒนาไม่ได้ร่วมทบทวนความต้องการครบทุกมุม',
+      METHOD: 'ไม่มีขั้นตอนยืนยันและ sign-off ความต้องการก่อนเริ่มพัฒนา',
+      MATERIAL: 'เอกสารความต้องการขาดเกณฑ์การยอมรับ (Acceptance Criteria) ที่ชัดเจน',
+      MEASUREMENT: 'ไม่ได้ติดตามจำนวนครั้งที่มีการเปลี่ยนแปลงความต้องการหลัง sign-off',
+    },
+    fiveWhys: [
+      'ความต้องการที่ส่งมอบให้ทีมพัฒนาไม่ครบถ้วนและตีความได้หลายแบบ',
+      'เอกสาร Requirement ไม่ได้ระบุเกณฑ์การยอมรับและกรณีขอบเขตให้ชัดเจน',
+      'ไม่มีขั้นตอนการทบทวนร่วมกับลูกค้าและทีม QA ก่อนอนุมัติ',
+      'ยังไม่มี Checklist มาตรฐานสำหรับการตรวจสอบความครบถ้วนของ Requirement',
+      'องค์กรยังไม่ได้กำหนดมาตรฐานการทำ Requirement Review & Sign-off เป็นข้อบังคับก่อนเริ่มงาน',
+    ],
+  },
+  {
+    keywords: ['config', 'configuration', 'ตั้งค่า', 'deploy', 'release', 'ติดตั้ง', 'ปล่อย', 'environment', 'server'],
+    fishbone: {
+      MACHINE: 'ค่าคอนฟิกและสภาพแวดล้อมระหว่าง Test กับ Production ไม่ตรงกัน',
+      METHOD: 'ขั้นตอนการตั้งค่าและ Deploy ทำด้วยมือและไม่มี Deployment Checklist',
+      MATERIAL: 'ไฟล์ตั้งค่า (Config) ไม่ได้ถูกควบคุมเวอร์ชันแยกตามสภาพแวดล้อม',
+      ENVIRONMENT: 'ช่วงเวลาที่อนุมัติให้ Deploy จำกัดและมีงานซ้อนกันหลายระบบ',
+    },
+    fiveWhys: [
+      'ระบบเกิดข้อผิดพลาดหลังติดตั้งเนื่องจากการตั้งค่า (Configuration) ไม่ถูกต้อง',
+      'การแก้ไขค่าคอนฟิกก่อน Deploy ทำด้วยมือโดยไม่มีการตรวจสอบซ้ำ',
+      'ไม่มีไฟล์แม่แบบหรือระบบจัดการ Configuration แยกตาม Environment อย่างเป็นระบบ',
+      'ขาดขั้นตอนทดสอบความถูกต้องของค่าคอนฟิกใน Staging ก่อนขึ้น Production',
+      'องค์กรยังไม่มีมาตรฐาน Configuration Management และ Automated Deployment Checklist',
+    ],
+  },
+  {
+    keywords: ['test', 'ทดสอบ', 'defect', 'bug', 'ข้อบกพร่อง', 'uat', 'qa', 'หลุด', 'regression'],
+    fishbone: {
+      METHOD: 'กรณีทดสอบ (Test Case) ไม่ครอบคลุมเส้นทางผิดปกติและกรณีขอบ',
+      MACHINE: 'ยังไม่มีการทดสอบอัตโนมัติ (Automated Test) ใน CI/CD Pipeline',
+      MEASUREMENT: 'ไม่ได้วัด Test Coverage และ Defect Escape Rate ก่อนส่งมอบ',
+      MAN: 'ขาดการทบทวน Test Case ร่วมกับนักพัฒนาและผู้ใช้งานก่อนทดสอบ',
+    },
+    fiveWhys: [
+      'พบข้อบกพร่อง (Defect) หลุดไปถึงขั้นตอน UAT หรือผู้ใช้งานจริง',
+      'ชุดกรณีทดสอบไม่ครอบคลุมเงื่อนไขการใช้งานจริงและผลกระทบด้าน Regression',
+      'ทีมไม่ได้อัปเดต Test Case ให้สอดคล้องกับการเปลี่ยนแปลงของระบบ',
+      'ไม่มีการทำ Regression Test อัตโนมัติก่อนปล่อยเวอร์ชันใหม่',
+      'องค์กรยังไม่มีเกณฑ์ควบคุมคุณภาพ (Exit Criteria) และมาตรฐานการทดสอบก่อนส่งมอบ',
+    ],
+  },
+  {
+    keywords: ['review', 'peer', 'code', 'ทบทวน', 'ตรวจโค้ด'],
+    fishbone: {
+      METHOD: 'ไม่มี Peer Review Checklist และเกณฑ์อนุมัติก่อน Merge โค้ด',
+      MAN: 'ผู้ทบทวนมีเวลาจำกัดจึงตรวจสอบเฉพาะภาพรวม ไม่ได้ตรวจเงื่อนไขขอบ',
+      MACHINE: 'ไม่ได้ตั้งค่า Branch Protection และ Static Code Analysis อัตโนมัติ',
+      MEASUREMENT: 'ไม่ได้เก็บสถิติข้อบกพร่องที่พบจากการทำ Peer Review',
+    },
+    fiveWhys: [
+      'โค้ดที่มีข้อผิดพลาดถูก Merge เข้าสาขาหลักโดยไม่ถูกตรวจพบ',
+      'ไม่ได้ทำการทบทวนโค้ด (Peer Review) อย่างละเอียดก่อน Merge',
+      'ไม่มี Checklist มาตรฐานสำหรับตรวจสอบคุณภาพโค้ดและจุดเสี่ยง',
+      'ระบบ Repository ไม่ได้บังคับให้มีผู้ทบทวนอนุมัติก่อน Merge',
+      'องค์กรยังไม่ได้กำหนดมาตรฐานและเครื่องมือควบคุมกระบวนการ Peer Review',
+    ],
+  },
+  {
+    keywords: ['schedule', 'กำหนดการ', 'ล่าช้า', 'delay', 'ประมาณการ', 'estimate', 'plan', 'แผน'],
+    fishbone: {
+      METHOD: 'การประมาณการงานไม่ได้อ้างอิงข้อมูลจริงจากโครงการที่ผ่านมา',
+      MAN: 'ทรัพยากรบุคคลถูกแบ่งไปดูแลหลายโครงการพร้อมกันจนเกิดคอขวด',
+      MEASUREMENT: 'ไม่ได้ติดตามความคืบหน้าเทียบแผน (Planned vs Actual) เป็นรายสัปดาห์',
+      ENVIRONMENT: 'มีงานแทรกด่วนเข้ามาโดยไม่ได้ประเมินผลกระทบต่อแผนงานเดิม',
+    },
+    fiveWhys: [
+      'งานส่งมอบล่าช้ากว่ากำหนดการที่วางแผนไว้',
+      'การประเมินระยะเวลาและกำลังคนต่ำกว่าปริมาณงานจริง',
+      'ไม่ได้ใช้ข้อมูลประวัติ (Historical Data) และความเสี่ยงประกอบการประมาณการ',
+      'ไม่มีการติดตามและแจ้งเตือนความคลาดเคลื่อนของแผนงานตั้งแต่ระยะต้น',
+      'องค์กรยังไม่มีมาตรฐานการประมาณการและกระบวนการควบคุมแผนงานที่สม่ำเสมอ',
+    ],
+  },
+  {
+    keywords: ['doc', 'เอกสาร', 'manual', 'คู่มือ', 'release note'],
+    fishbone: {
+      MATERIAL: 'เอกสารและ Release Note ไม่ได้อัปเดตให้ตรงกับการแก้ไขล่าสุด',
+      METHOD: 'ไม่ได้กำหนดให้การอัปเดตเอกสารเป็นส่วนหนึ่งของ Definition of Done',
+      MAN: 'ไม่ได้ระบุผู้รับผิดชอบในการตรวจสอบและอนุมัติเอกสารก่อนส่งมอบ',
+      MEASUREMENT: 'ไม่มีการตรวจสอบความครบถ้วนของเอกสารก่อนปิดรอบส่งมอบ',
+    },
+    fiveWhys: [
+      'เอกสารประกอบระบบไม่ครบถ้วนหรือไม่ตรงกับการทำงานจริง',
+      'ทีมไม่ได้ปรับปรุงเอกสารควบคู่ไปกับการแก้ไขโค้ด',
+      'การจัดทำเอกสารถูกเลื่อนไปทำช่วงท้ายก่อนส่งมอบเมื่อเวลาจำกัด',
+      'ไม่มีรายการตรวจสอบความครบถ้วนของเอกสารในขั้นตอน Release',
+      'องค์กรยังไม่ได้ผูกการส่งมอบเอกสารเป็นเงื่อนไขบังคับก่อนปิดงาน',
+    ],
+  },
+  {
+    keywords: ['support', 'sla', 'ลูกค้า', 'ticket', 'บริการ', 'print', 'ใบเสร็จ'],
+    fishbone: {
+      METHOD: 'ไม่มีขั้นตอนคัดกรองและส่งต่อปัญหาตามระดับความเร่งด่วน (SLA)',
+      MACHINE: 'ขาดระบบแจ้งเตือนเมื่อรายการปัญหาใกล้ครบกำหนดเวลา SLA',
+      MAN: 'ความรู้ในการแก้ไขปัญหาเฉพาะทางกระจุกตัวอยู่ที่บุคคลบางคน',
+      MATERIAL: 'ไม่มีฐานความรู้ (Knowledge Base) สำหรับปัญหาที่เกิดซ้ำบ่อย',
+    },
+    fiveWhys: [
+      'การแก้ไขปัญหาและการตอบสนองต่อผู้ใช้งานใช้เวลานานกว่าเกณฑ์ที่กำหนด',
+      'ไม่มีการจัดลำดับความสำคัญและส่งต่อปัญหาไปยังผู้เชี่ยวชาญได้ทันท่วงที',
+      'ขาดคู่มือและฐานความรู้สำหรับแก้ไขปัญหาที่พบบ่อย',
+      'ไม่มีระบบติดตามและแจ้งเตือนสถานะงานค้างแบบเรียลไทม์',
+      'องค์กรยังไม่ได้วางมาตรฐานการจัดการเหตุขัดข้องและการติดตาม SLA อย่างเป็นระบบ',
+    ],
+  },
+];
+
+function findTopicTemplate(categoryName: string, problemNames: readonly string[]): CategoryTopicTemplate | null {
+  const haystack = `${categoryName} ${problemNames.join(' ')}`.toLowerCase();
+  for (const tpl of CATEGORY_TOPIC_TEMPLATES) {
+    if (tpl.keywords.some((kw) => haystack.includes(kw))) {
+      return tpl;
+    }
+  }
+  return null;
+}
+
+function getGroupProblemNames(flow: FlowDetail, groupId: string): string[] {
+  const group = flow.groups.find((g) => g.id === groupId);
+  if (!group) return [];
+  const ids = new Set(group.problemIds);
+  return flow.problems.filter((p) => ids.has(p.id)).map((p) => p.name).filter((n) => n.trim().length > 0);
+}
+
 export function createFishboneDiagramFromItems(
   groupId: string,
   categoryName: string,
   items: readonly RootCauseItem[],
+  options?: { useProvidedItems?: boolean; problemNames?: readonly string[] },
 ): FishboneDiagramState {
+  const problemNames = options?.problemNames ?? [];
   const byCategory = new Map<FishboneCategory, FishboneSubCause[]>();
-  items.forEach((it, idx) => {
-    const cat: FishboneCategory = it.category ?? 'METHOD';
-    const text = (it.cause ?? '').trim();
-    if (!text) return;
-    const list = byCategory.get(cat) ?? [];
-    list.push({
-      id: `${groupId}-${cat}-${String(idx + 1)}`,
-      text,
-      highlighted: idx === 0,
+
+  if (options?.useProvidedItems && items.length > 0) {
+    items.forEach((it, idx) => {
+      const cat: FishboneCategory = it.category ?? 'METHOD';
+      const text = (it.cause ?? '').trim();
+      if (!text) return;
+      const list = byCategory.get(cat) ?? [];
+      list.push({
+        id: `${groupId}-${cat}-${String(idx + 1)}`,
+        text,
+        highlighted: idx === 0,
+      });
+      byCategory.set(cat, list);
     });
-    byCategory.set(cat, list);
-  });
+  } else if (items.length > 0) {
+    const tpl = findTopicTemplate(categoryName, problemNames);
+    const sampleProblem = problemNames[0] ?? categoryName;
+    const genericByCat: Record<FishboneCategory, string> = {
+      MAN: `ผู้ปฏิบัติงานยังขาดความเข้าใจหรือแนวทางปฏิบัติที่ชัดเจนในเรื่อง ${categoryName}`,
+      MACHINE: `เครื่องมือหรือระบบสนับสนุนยังไม่ช่วยป้องกันปัญหาด้าน ${categoryName}`,
+      MATERIAL: `ข้อมูลหรือเอกสารตั้งต้นสำหรับ ${sampleProblem} ไม่ครบถ้วน`,
+      METHOD: `ขั้นตอนการปฏิบัติงานและการตรวจสอบด้าน ${categoryName} ยังไม่เป็นมาตรฐาน`,
+      MEASUREMENT: `ยังไม่มีตัวชี้วัดที่ช่วยตรวจพบปัญหา ${categoryName} ได้ตั้งแต่ต้น`,
+      ENVIRONMENT: `ข้อจำกัดด้านเวลาและการประสานงานส่งผลให้เกิดปัญหา ${categoryName}`,
+    };
+
+    FISHBONE_BRANCH_ORDER.forEach(({ category }, idx) => {
+      const text = tpl?.fishbone[category] ?? genericByCat[category];
+      byCategory.set(category, [
+        {
+          id: `${groupId}-${category}-1`,
+          text,
+          highlighted: idx === 3, // default highlight METHOD
+        },
+      ]);
+    });
+  }
 
   return {
     groupId,
@@ -117,28 +282,32 @@ export function loadFishboneDiagrams(flow: FlowDetail, fallbackItems: readonly R
       : {};
 
   const out: FishboneByGroup = {};
-  for (const cat of categories) {
+  categories.forEach((cat, idx) => {
     const existing = stored[cat.groupId];
     if (existing) {
       out[cat.groupId] = {
         ...existing,
-        branches: existing.branches.map((b, idx) => {
+        branches: existing.branches.map((b, bIdx) => {
           const rawSide: unknown = (b as { side?: unknown }).side;
           const side: 'top' | 'bottom' =
             rawSide === 'top' || rawSide === 'bottom'
               ? rawSide
-              : FISHBONE_BRANCH_ORDER.find((def) => def.category === b.category)?.side ?? (idx % 2 === 0 ? 'top' : 'bottom');
+              : FISHBONE_BRANCH_ORDER.find((def) => def.category === b.category)?.side ?? (bIdx % 2 === 0 ? 'top' : 'bottom');
           return {
             ...b,
-            id: b.id || `${cat.groupId}-branch-${b.category}-${String(idx)}`,
+            id: b.id || `${cat.groupId}-branch-${b.category}-${String(bIdx)}`,
             side,
           };
         }),
       };
     } else {
-      out[cat.groupId] = createFishboneDiagramFromItems(cat.groupId, cat.name, fallbackItems);
+      const problemNames = getGroupProblemNames(flow, cat.groupId);
+      out[cat.groupId] = createFishboneDiagramFromItems(cat.groupId, cat.name, fallbackItems, {
+        useProvidedItems: idx === 0 && categories.length === 1 && fallbackItems.length > 0,
+        problemNames,
+      });
     }
-  }
+  });
   return out;
 }
 
@@ -174,32 +343,100 @@ export function fishboneDiagramsToRootCauseItems(diagrams: FishboneByGroup): Roo
   return out;
 }
 
+function createFiveWhysEntryForCategory(
+  groupId: string,
+  categoryName: string,
+  problemNames: readonly string[],
+  providedItems?: readonly RootCauseItem[],
+): { problemStatement: string; steps: FiveWhysStepItem[] } {
+  if (providedItems && providedItems.length > 0) {
+    return {
+      problemStatement: categoryName,
+      steps: providedItems.map((it, idx) => ({
+        id: `${groupId}-${it.id || `why-${String(idx + 1)}`}`,
+        question: it.question ?? `ทำไมถึงเกิดเหตุการณ์ในขั้นที่ ${String(idx + 1)}?`,
+        answer: it.answer ?? '',
+      })),
+    };
+  }
+  const tpl = findTopicTemplate(categoryName, problemNames);
+  const sampleProblem = problemNames[0] ?? categoryName;
+  const answers = tpl?.fiveWhys ?? [
+    `เกิดปัญหาซ้ำในหมวด ${categoryName} (${sampleProblem})`,
+    `ยังไม่มีการตรวจสอบความถูกต้องก่อนส่งมอบงานในส่วน ${categoryName}`,
+    `แนวทางการปฏิบัติงานในเรื่อง ${categoryName} ยังไม่ชัดเจนและต่างคนต่างทำ`,
+    `ยังไม่มี Checklist หรือมาตรฐานควบคุมคุณภาพเฉพาะด้าน ${categoryName}`,
+    `องค์กรยังไม่ได้กำหนดมาตรฐานและการทบทวนกระบวนการด้าน ${categoryName} อย่างสม่ำเสมอ`,
+  ];
+  return {
+    problemStatement: categoryName,
+    steps: answers.map((answer, idx) => ({
+      id: `${groupId}-why-${String(idx + 1)}`,
+      question: `ทำไม? (ขั้นที่ ${String(idx + 1)})`,
+      answer,
+    })),
+  };
+}
+
 export function createFiveWhysFromItems(flow: FlowDetail, items: readonly RootCauseItem[]): FiveWhysState {
   const categories = getSelectedProblemCategories(flow);
-  const problemStatement = categories.map((c) => c.name).join(' / ') || flow.title;
-  const steps: FiveWhysStepItem[] =
-    items.length > 0
-      ? items.map((it, idx) => ({
-          id: it.id || `why-${String(idx + 1)}`,
-          question: it.question ?? `ทำไมถึงเกิดเหตุการณ์ในขั้นที่ ${String(idx + 1)}?`,
-          answer: it.answer ?? '',
-        }))
-      : Array.from({ length: 5 }, (_, idx) => ({
-          id: `why-${String(idx + 1)}`,
-          question: `ทำไม? (ขั้นที่ ${String(idx + 1)})`,
-          answer: '',
-        }));
-  return { problemStatement, steps };
+  const byGroup: Record<string, { problemStatement: string; steps: FiveWhysStepItem[] }> = {};
+  categories.forEach((cat, idx) => {
+    const problemNames = getGroupProblemNames(flow, cat.groupId);
+    byGroup[cat.groupId] = createFiveWhysEntryForCategory(
+      cat.groupId,
+      cat.name,
+      problemNames,
+      idx === 0 && categories.length === 1 && items.length > 0 ? items : undefined,
+    );
+  });
+  const firstCat = categories[0];
+  const firstEntry = firstCat ? byGroup[firstCat.groupId] : undefined;
+  return {
+    problemStatement: firstEntry?.problemStatement ?? flow.title,
+    steps:
+      firstEntry?.steps ??
+      Array.from({ length: 5 }, (_, idx) => ({
+        id: `why-${String(idx + 1)}`,
+        question: `ทำไม? (ขั้นที่ ${String(idx + 1)})`,
+        answer: '',
+      })),
+    byGroup,
+  };
 }
 
 export function loadFiveWhysState(flow: FlowDetail, fallbackItems: readonly RootCauseItem[]): FiveWhysState {
+  const categories = getSelectedProblemCategories(flow);
   const parsed = readStorageJson(`${FIVE_WHYS_KEY}${flow.id}`);
   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
     const rec = parsed as Record<string, unknown>;
     if (typeof rec.problemStatement === 'string' && Array.isArray(rec.steps)) {
+      const existingByGroup =
+        rec.byGroup && typeof rec.byGroup === 'object' && !Array.isArray(rec.byGroup)
+          ? (rec.byGroup as Record<string, { problemStatement: string; steps: FiveWhysStepItem[] }>)
+          : undefined;
+      const byGroup: Record<string, { problemStatement: string; steps: FiveWhysStepItem[] }> = {};
+      categories.forEach((cat, idx) => {
+        const existingEntry = existingByGroup?.[cat.groupId];
+        if (existingEntry) {
+          byGroup[cat.groupId] = existingEntry;
+        } else if (idx === 0 && !existingByGroup) {
+          byGroup[cat.groupId] = {
+            problemStatement: cat.name,
+            steps: rec.steps as FiveWhysStepItem[],
+          };
+        } else {
+          byGroup[cat.groupId] = createFiveWhysEntryForCategory(
+            cat.groupId,
+            cat.name,
+            getGroupProblemNames(flow, cat.groupId),
+          );
+        }
+      });
       return {
         problemStatement: rec.problemStatement,
         steps: rec.steps as FiveWhysStepItem[],
+        byGroup,
       };
     }
   }
@@ -212,23 +449,30 @@ export function saveFiveWhysState(flowId: string, state: FiveWhysState): void {
 }
 
 export function fiveWhysToRootCauseItems(state: FiveWhysState): RootCauseItem[] {
-  return state.steps
-    .filter((s) => s.answer.trim().length > 0)
-    .map((s, idx) => ({
-      id: s.id,
-      source: 'USER_EDITED',
-      category: null,
-      cause: null,
-      level: idx + 1,
-      question: s.question.trim() || `Why ${String(idx + 1)}?`,
-      answer: s.answer.trim(),
-      failureMode: null,
-      effect: null,
-      severity: null,
-      occurrence: null,
-      detection: null,
-      rpn: null,
-    }));
+  const entries = state.byGroup ? Object.values(state.byGroup) : [{ problemStatement: state.problemStatement, steps: state.steps }];
+  const out: RootCauseItem[] = [];
+  for (const entry of entries) {
+    entry.steps
+      .filter((s) => s.answer.trim().length > 0)
+      .forEach((s, idx) => {
+        out.push({
+          id: s.id,
+          source: 'USER_EDITED',
+          category: null,
+          cause: null,
+          level: idx + 1,
+          question: s.question.trim() || `Why ${String(idx + 1)}?`,
+          answer: entry.problemStatement ? `[${entry.problemStatement}] ${s.answer.trim()}` : s.answer.trim(),
+          failureMode: null,
+          effect: null,
+          severity: null,
+          occurrence: null,
+          detection: null,
+          rpn: null,
+        });
+      });
+  }
+  return out;
 }
 
 export function resolveRowGroupId(flow: FlowDetail, row: Pick<FmeaTableRow, 'groupId' | 'processStep'>): string | undefined {
@@ -276,16 +520,19 @@ export function syncFmeaRowsToStep4(flow: FlowDetail, rows: readonly FmeaTableRo
     const groupId = resolveRowGroupId(flow, row);
     if (!groupId) continue;
     const prev = next[groupId];
+    const s = row.severity >= 1 ? row.severity : null;
+    const o = row.occurrence >= 1 ? row.occurrence : null;
+    const d = row.detection >= 1 ? row.detection : null;
     if (
       !prev ||
-      prev.severity !== row.severity ||
-      prev.occurrence !== row.occurrence ||
-      prev.detection !== row.detection
+      prev.severity !== s ||
+      prev.occurrence !== o ||
+      prev.detection !== d
     ) {
       next[groupId] = {
-        severity: row.severity,
-        occurrence: row.occurrence,
-        detection: row.detection,
+        severity: s,
+        occurrence: o,
+        detection: d,
       };
       changed = true;
     }
@@ -296,22 +543,27 @@ export function syncFmeaRowsToStep4(flow: FlowDetail, rows: readonly FmeaTableRo
 }
 
 export function createFmeaRowsFromItems(flow: FlowDetail, items: readonly RootCauseItem[]): FmeaTableRow[] {
+  if (items.length === 0) return [];
   const categories = getSelectedProblemCategories(flow);
-  const defaultProcess = categories[0]?.name ?? flow.title;
-  const rawRows: FmeaTableRow[] = items.map((it, idx) => {
-    const apNum = String(idx + 1).padStart(2, '0');
-    const matchedCat = categories[idx % Math.max(1, categories.length)];
+  const combinedCatName = categories.map((c) => c.name).join(' / ').toLowerCase();
+
+  const rawRows: FmeaTableRow[] = categories.map((cat, idx) => {
+    const it = items[idx] ?? items[items.length - 1];
+    const rawFailureMode = (it?.failureMode ?? '').trim();
+    const isCombinedFailureMode =
+      categories.length > 1 && rawFailureMode.toLowerCase() === combinedCatName;
+
     return {
-      id: it.id || `fmea-${String(idx + 1)}`,
-      groupId: matchedCat?.groupId,
-      processStep: matchedCat?.name ?? defaultProcess,
-      failureMode: it.failureMode ?? '',
-      effect: it.effect ?? '',
-      severity: it.severity ?? 5,
-      cause: it.cause ?? '',
-      occurrence: it.occurrence ?? 5,
-      detection: it.detection ?? 5,
-      actionProposals: [`AP#${apNum}`],
+      id: it?.id ? `${it.id}-${cat.groupId}` : `fmea-${cat.groupId}-${String(idx + 1)}`,
+      groupId: cat.groupId,
+      processStep: cat.name,
+      failureMode: !rawFailureMode || isCombinedFailureMode ? cat.name : rawFailureMode,
+      effect: it?.effect ?? '',
+      severity: it?.severity ?? 5,
+      cause: it?.cause ?? '',
+      occurrence: it?.occurrence ?? 5,
+      detection: it?.detection ?? 5,
+      actionProposals: [],
     };
   });
 
@@ -335,7 +587,7 @@ export function loadFmeaRows(flow: FlowDetail, fallbackItems: readonly RootCause
       const categories = getSelectedProblemCategories(flow);
       baseRows = categories
         .filter((cat) => Boolean(step4Scores[cat.groupId]))
-        .map((cat, idx) => {
+        .map((cat) => {
           const entry = step4Scores[cat.groupId];
           return {
             id: `fmea-sync-${cat.groupId}`,
@@ -347,7 +599,7 @@ export function loadFmeaRows(flow: FlowDetail, fallbackItems: readonly RootCause
             cause: '',
             occurrence: entry?.occurrence ?? 5,
             detection: entry?.detection ?? 5,
-            actionProposals: [`AP#${String(idx + 1).padStart(2, '0')}`],
+            actionProposals: [],
           };
         });
     }
@@ -434,6 +686,26 @@ export function buildInitialFiveWhysDetails(
   flow: FlowDetail,
   fiveWhys: FiveWhysState,
 ): CarSummaryDetailRow[] {
+  const categories = getSelectedProblemCategories(flow);
+  const level = defaultActionLevel(flow);
+  if (fiveWhys.byGroup && categories.length > 0) {
+    return categories.map((cat, idx) => {
+      const entry = fiveWhys.byGroup?.[cat.groupId];
+      const nonEmptySteps = (entry?.steps ?? []).filter((s) => s.answer.trim().length > 0);
+      const lastAnswer = nonEmptySteps.at(-1)?.answer.trim() ?? '';
+      return {
+        id: `fw-det-${cat.groupId}-${String(idx + 1)}`,
+        topic: entry?.problemStatement || cat.name,
+        category: '5 Whys',
+        rootCause: lastAnswer,
+        solution: '',
+        actionLevel: level,
+        actionStatus: 'Open',
+        actionDate: '',
+        owner: '',
+      };
+    });
+  }
   const nonEmptySteps = fiveWhys.steps.filter((s) => s.answer.trim().length > 0);
   const lastAnswer = nonEmptySteps.at(-1)?.answer.trim() ?? '';
   return [
@@ -443,7 +715,7 @@ export function buildInitialFiveWhysDetails(
       category: '5 Whys',
       rootCause: lastAnswer,
       solution: '',
-      actionLevel: defaultActionLevel(flow),
+      actionLevel: level,
       actionStatus: 'Open',
       actionDate: '',
       owner: '',

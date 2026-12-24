@@ -356,7 +356,7 @@ public class CarFlowService {
             RootCauseState old = flow.rootCause();
             // Step 2: เทียบกับค่าระบบเพื่อกำหนด source (USER_EDITED / USER_ADDED)
             RootCauseAnalysis merged = RootCauseMerger.merge(old == null ? null : old.system(), cmd.analysis());
-            RootCauseState state = old == null || old.system().method() != merged.method()
+            RootCauseState state = old == null || old.system() == null || old.system().method() != merged.method()
                     ? new RootCauseState(null, merged, null, "ผู้ใช้กรอกเองทั้งหมด", OffsetDateTime.now(clock))
                     : new RootCauseState(old.system(), merged, old.generator(), old.note(), old.generatedAt());
             return flow.toBuilder().rootCause(state).build();
