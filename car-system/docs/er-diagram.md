@@ -1,6 +1,6 @@
 # ER Diagram (domain model and SQL Server persistence)
 
-> สถานะปัจจุบัน: Spring Data JPA/Hibernate เป็น persistence หลัก. CAR และ Settings เก็บเป็น JSON payload ต่อ aggregate ใน `car_record` และ `car_settings`; Audit Log และ Problem Records เก็บเป็น rows; CAR Flow map กับตาราง normalized ด้านล่าง. `car_snapshot` เป็นแหล่ง import/สำรอง legacy เท่านั้น ไม่ใช่ active business store.
+> สถานะปัจจุบัน: Spring Data JPA/Hibernate เป็น persistence หลัก. โครงการเก็บในตาราง `car_project` (แทนที่ `car_settings` ใน V8/V9); Audit Log และ Problem Records เก็บเป็น rows; CAR Flow map กับตาราง normalized ด้านล่าง. `car_snapshot` เป็นแหล่ง import/สำรอง legacy เท่านั้น ไม่ใช่ active business store.
 
 แผนภาพแรกแสดง logical model และความสัมพันธ์ใน domain. การอ้างอิงข้ามชุด Flow ยังคงตรวจ business rules ใน domain (`FlowValidator`, `CarRules`) ไม่ได้สร้าง foreign key ทุกจุดในฐานข้อมูล
 
@@ -16,10 +16,11 @@ erDiagram
         long version
         json payload
     }
-    CAR_SETTINGS {
-        int id PK
-        long version
-        json payload
+    CAR_PROJECT {
+        string code PK
+        string name
+        boolean active
+        int position
     }
     CAR_AUDIT_LOG {
         string id PK
@@ -44,6 +45,20 @@ erDiagram
     CAR_FLOW {
         string id PK
         string code UK
+        string category_type "ORGANIZATION / PROJECT / PRODUCT_SERVICE"
+        string problem_type "SINGLE_PROBLEM / PROBLEM_COLLECTION"
+        string process_code "WIP-SE / WIP-PM / WIP-MAS / WIP-PR / WIP-PPQA"
+        string product "V11: Product name (nullable)"
+        date period_from
+        date period_to
+        string primary_technique
+        string car_topic
+        string issue_id
+        string approved_by "V13: Approved By (nullable)"
+        date approved_date "V15: Approved Date (nullable)"
+        date car_meeting_date
+        int meeting_attendees
+        int meeting_duration_minutes
         long version
         datetime created_at
         datetime updated_at
@@ -59,7 +74,21 @@ erDiagram
     }
 ```
 
-CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM`, `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, and `FLOW_HYPOTHESIS_CONFIG`.
+CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM` (`metric_value` V12, `source_file_name` & `source_sheet_name` V16), `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, `FLOW_HYPOTHESIS_CONFIG`, และตารางเชิงสัมพันธ์เพิ่มเติม (V7–V16): `FLOW_SELECTED_TECHNIQUE`, `FLOW_STEP4_FMEA` (`process_activity` V14), `FLOW_STEP4_PICK_CHART`, `FLOW_TEAM_MEMBER`, `FLOW_SELECTED_RC_METHOD`, `FLOW_FISHBONE`, `FLOW_FIVE_WHYS_STEP`, `FLOW_RC_SUMMARY_DETAIL`, `FLOW_STEP6_FMEA` (`process_activity` V14), `FLOW_ACTION_PROPOSAL` (`phase_found`).
+
+```mermaid
+erDiagram
+    CAR_FLOW ||--o{ FLOW_SELECTED_TECHNIQUE : "Step 1 multi-select"
+    CAR_FLOW ||--o{ FLOW_STEP4_FMEA : "Step 4 FMEA S/O/D/RPN"
+    CAR_FLOW ||--o{ FLOW_STEP4_PICK_CHART : "Step 4 Pick 2x2"
+    CAR_FLOW ||--o{ FLOW_TEAM_MEMBER : "Step 6 CAR Team"
+    CAR_FLOW ||--o{ FLOW_SELECTED_RC_METHOD : "Step 6 RC methods"
+    CAR_FLOW ||--o{ FLOW_FISHBONE : "Step 6 Fishbone 6M (single table)"
+    CAR_FLOW ||--o{ FLOW_FIVE_WHYS_STEP : "Step 6 5 Whys (per group)"
+    CAR_FLOW ||--o{ FLOW_RC_SUMMARY_DETAIL : "Step 6 Summary table"
+    CAR_FLOW ||--o{ FLOW_STEP6_FMEA : "Step 6 FMEA + Recalc RPN"
+    CAR_FLOW ||--o{ FLOW_ACTION_PROPOSAL : "Action Proposals (AP#XX)"
+```
 
 ```mermaid
 erDiagram
@@ -146,7 +175,10 @@ erDiagram
         string projectCode FK
         string description
         int frequency
-        double weight
+        decimal weight "3 decimals"
+        decimal metric_value "V12: DECIMAL(18,3) nullable"
+        string source_file_name "V16: Excel workbook name"
+        string source_sheet_name "V16: Excel sheet name"
     }
     PROBLEM_GROUP {
         string id PK

@@ -10,19 +10,19 @@ import car.domain.flow.CarFlow;
 import car.domain.flow.FlowProblem;
 import car.domain.flow.FlowValidator;
 import car.domain.model.Project;
-import car.domain.model.Settings;
-import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Shared preview and confirmation path for Web and Excel Add-in imports. */
-@Service
 public class ProblemImportService {
     private static final Pattern PROBLEM_FIELD = Pattern.compile("^problems\\[(\\d+)]\\.(.+)$");
 
@@ -44,10 +44,8 @@ public class ProblemImportService {
             return new Outcome(prepared.report(), null);
         }
 
-        List<FlowProblem> allProblems = new ArrayList<>(prepared.flow().problems());
-        allProblems.addAll(prepared.importedProblems());
         FlowDetail saved = flows.saveProblems(flowId, version,
-                new FlowCommands.Problems(allProblems, prepared.flow().columnOrder()));
+                new FlowCommands.Problems(prepared.mergedProblems(), prepared.flow().columnOrder()));
         return new Outcome(prepared.report().markImported(), saved);
     }
 
@@ -81,19 +79,17 @@ public class ProblemImportService {
                     parsed.issues().isEmpty() ? RowStatus.VALID : RowStatus.INVALID, parsed.issues()));
         }
 
-        List<FlowProblem> candidates = parsedRows.stream().map(ParsedRow::problem).toList();
-        List<FlowProblem> combined = new ArrayList<>(flow.problems());
-        combined.addAll(candidates);
+        MergedResult merged = mergeImportedProblems(flow.problems(), parsedRows);
         List<String> knownProjects = settings.load().getProjects().stream()
                 .filter(Project::active).map(Project::code).toList();
 
-        List<FieldError> domainErrors = FlowValidator.problems(combined, flow.columnOrder(), flow.scope(), knownProjects);
+        List<FieldError> domainErrors = FlowValidator.problems(merged.problems(), flow.columnOrder(), flow.scope(), knownProjects);
         for (FieldError error : domainErrors) {
             Matcher match = PROBLEM_FIELD.matcher(error.field());
             if (match.matches()) {
                 int combinedIndex = Integer.parseInt(match.group(1));
-                int importIndex = combinedIndex - flow.problems().size();
-                if (importIndex >= 0 && importIndex < parsedRows.size()) {
+                Integer importIndex = merged.combinedIndexToImportIndex().get(combinedIndex);
+                if (importIndex != null && importIndex >= 0 && importIndex < parsedRows.size()) {
                     addIssue(results, parsedRows.get(importIndex).source().rowNumber(),
                             mapField(match.group(2)), error.message());
                 }
@@ -118,13 +114,122 @@ public class ProblemImportService {
         Report report = new Report(rows.size(), count(results, RowStatus.VALID),
                 count(results, RowStatus.INVALID), count(results, RowStatus.SKIPPED), 0, ready,
                 List.copyOf(globalErrors), List.copyOf(results));
-        List<FlowProblem> imported = parsedRows.stream().map(ParsedRow::problem).toList();
-        return new Prepared(flow, report, imported);
+        return new Prepared(flow, report, merged.problems());
+    }
+
+    /**
+     * รวมรายการที่นำเข้ากับรายการเดิมใน Step 2:
+     * - หาก Problem Name + Project + Category + Frequency + Weight + Metric Value เหมือนกันทั้งหมด → อัปเดตแถวเดิม (ไม่เพิ่มซ้ำ)
+     * - หาก Problem Name + Project + Category เหมือนกัน แต่ Frequency / Weight / Metric Value ต่างกัน → เพิ่มเป็นแถวใหม่
+     * - หาก Problem Name + Project + ค่าตัวเลขตรงกัน โดยฝั่งหนึ่ง Category ว่าง → ผสานเข้าแถวเดิม (ป้องกันแถวซ้ำที่ Category ว่าง)
+     */
+    private static MergedResult mergeImportedProblems(List<FlowProblem> existing, List<ParsedRow> parsedRows) {
+        List<FlowProblem> merged = new ArrayList<>(existing);
+        Map<Integer, Integer> indexMap = new HashMap<>();
+        Set<Integer> matchedExisting = new HashSet<>();
+        int existingCount = existing.size();
+
+        for (int i = 0; i < parsedRows.size(); i++) {
+            FlowProblem candidate = parsedRows.get(i).problem();
+            int matchIdx = findDuplicateMatch(merged, existingCount, matchedExisting, candidate);
+            if (matchIdx >= 0) {
+                matchedExisting.add(matchIdx);
+                FlowProblem prev = merged.get(matchIdx);
+                String bestCategory = candidate.category() != null && !candidate.category().isBlank()
+                        ? candidate.category()
+                        : prev.category();
+                String bestDescription = candidate.description() != null ? candidate.description() : prev.description();
+                BigDecimal bestMetric = candidate.metricValue() != null ? candidate.metricValue() : prev.metricValue();
+                String bestSourceFile = candidate.sourceFileName() != null && !candidate.sourceFileName().isBlank()
+                        ? candidate.sourceFileName() : prev.sourceFileName();
+                String bestSourceSheet = candidate.sourceSheetName() != null && !candidate.sourceSheetName().isBlank()
+                        ? candidate.sourceSheetName() : prev.sourceSheetName();
+                FlowProblem updated = new FlowProblem(
+                        prev.id(),
+                        !candidate.name().isBlank() ? candidate.name() : prev.name(),
+                        bestCategory,
+                        prev.projectCode(),
+                        prev.projectId(),
+                        bestDescription,
+                        candidate.frequency(),
+                        candidate.weight(),
+                        bestMetric,
+                        bestSourceFile,
+                        bestSourceSheet
+                );
+                merged.set(matchIdx, updated);
+                indexMap.put(matchIdx, i);
+            } else {
+                indexMap.put(merged.size(), i);
+                merged.add(candidate);
+            }
+        }
+        return new MergedResult(List.copyOf(merged), indexMap);
+    }
+
+    private static int findDuplicateMatch(
+            List<FlowProblem> list,
+            int existingCount,
+            Set<Integer> matchedExisting,
+            FlowProblem candidate
+    ) {
+        if (candidate.name() == null || candidate.name().isBlank()) return -1;
+        String candName = normKey(candidate.name());
+        String candProj = normKey(candidate.projectCode());
+        String candCat = normKey(candidate.category());
+
+        // Tier 1: เหมือนกันทั้ง Problem Name + Project + Category + Frequency + Weight + Metric Value → ถือว่าซ้ำ (อัปเดตแถวเดิม)
+        for (int i = 0; i < existingCount; i++) {
+            if (matchedExisting.contains(i)) continue;
+            FlowProblem row = list.get(i);
+            if (normKey(row.name()).equals(candName)
+                    && normKey(row.projectCode()).equals(candProj)
+                    && normKey(row.category()).equals(candCat)
+                    && sameNumbers(row, candidate)) {
+                return i;
+            }
+        }
+
+        // Tier 2: Problem Name + Project + ค่าตัวเลขตรงกัน โดยฝั่งหนึ่ง Category ว่าง → ผสานเข้าแถวเดิม (ป้องกันแถวซ้ำที่ Category ว่าง)
+        boolean candCatBlank = candCat.isEmpty();
+        for (int i = 0; i < existingCount; i++) {
+            if (matchedExisting.contains(i)) continue;
+            FlowProblem row = list.get(i);
+            if (!normKey(row.name()).equals(candName)
+                    || !normKey(row.projectCode()).equals(candProj)
+                    || !sameNumbers(row, candidate)) {
+                continue;
+            }
+            boolean rowCatBlank = normKey(row.category()).isEmpty();
+            if (rowCatBlank != candCatBlank) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean sameNumbers(FlowProblem a, FlowProblem b) {
+        return a.frequency() == b.frequency()
+                && sameDecimal(a.weight(), b.weight())
+                && sameDecimal(a.metricValue(), b.metricValue());
+    }
+
+    private static boolean sameDecimal(BigDecimal a, BigDecimal b) {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        return a.compareTo(b) == 0;
+    }
+
+    private static String normKey(String value) {
+        return value == null ? "" : value.trim().toLowerCase();
     }
 
     private static ParsedRow parse(Row row, int resultIndex) {
         List<RowIssue> issues = new ArrayList<>();
         String name = trimToNull(row.problemName());
+        if (name == null) {
+            issues.add(new RowIssue("problemName", "กรุณากรอกชื่อปัญหา"));
+        }
         String category = trimToNull(row.category());
         String description = trimToNull(row.description());
         String projectId = trimToNull(row.projectId());
@@ -133,9 +238,21 @@ public class ProblemImportService {
         if (weight == null) {
             weight = BigDecimal.ONE;
         }
-        FlowProblem problem = new FlowProblem(Ids.next("P-IMPORT"), name, category, projectId, projectId,
-                description, frequency, weight);
+        BigDecimal metricValue = parseMetricValue(row.metricValue());
+        FlowProblem problem = new FlowProblem(Ids.next("P-IMPORT"), name == null ? "" : name, category, projectId, projectId,
+                description, frequency, weight, metricValue,
+                trimToNull(row.sourceFileName()), trimToNull(row.sourceSheetName()));
         return new ParsedRow(row, problem, List.copyOf(issues), resultIndex);
+    }
+
+    private static BigDecimal parseMetricValue(String value) {
+        String text = trimToNull(value);
+        if (text == null) return null;
+        try {
+            return new BigDecimal(text.replace(",", "")).setScale(3, RoundingMode.HALF_UP);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static int parseFrequency(String value, List<RowIssue> issues) {
@@ -197,15 +314,30 @@ public class ProblemImportService {
     private record ParsedRow(Row source, FlowProblem problem, List<RowIssue> issues, int resultIndex) {
     }
 
-    private record Prepared(CarFlow flow, Report report, List<FlowProblem> importedProblems) {
+    private record MergedResult(List<FlowProblem> problems, Map<Integer, Integer> combinedIndexToImportIndex) {
+    }
+
+    private record Prepared(CarFlow flow, Report report, List<FlowProblem> mergedProblems) {
     }
 
     public record Row(int rowNumber, String problemName, String category, String description,
-                      String frequency, String weight, String projectId) {
+                      String frequency, String weight, String projectId, String metricValue,
+                      String sourceFileName, String sourceSheetName) {
+        public Row(int rowNumber, String problemName, String category, String description,
+                   String frequency, String weight, String projectId, String metricValue) {
+            this(rowNumber, problemName, category, description, frequency, weight, projectId, metricValue, null, null);
+        }
+
+        public Row(int rowNumber, String problemName, String category, String description,
+                   String frequency, String weight, String projectId) {
+            this(rowNumber, problemName, category, description, frequency, weight, projectId, null, null, null);
+        }
+
         public boolean isBlank() {
             return trimToNull(problemName) == null && trimToNull(category) == null
                     && trimToNull(description) == null && trimToNull(frequency) == null
-                    && trimToNull(weight) == null && trimToNull(projectId) == null;
+                    && trimToNull(weight) == null && trimToNull(projectId) == null
+                    && trimToNull(metricValue) == null;
         }
     }
 

@@ -91,15 +91,12 @@ public final class SeedData implements Supplier<Snapshot> {
     // ------------------------------------------------------------------------------------------------
 
     /**
-     * การตั้งค่าเริ่มต้น.
+     * รายชื่อผู้ใช้เริ่มต้นในหน่วยความจำ (ใช้สำหรับ session actor / API tests โดยไม่ต้องมีตาราง car_user).
      *
-     * @return การตั้งค่า
+     * @return รายชื่อผู้ใช้
      */
-    Settings settings() {
-        Settings s = new Settings();
-        s.setVersion(1);
-        // Step 1: ผู้ใช้ 6 คนคนละบทบาท (สมมติ)
-        s.setUsers(List.of(
+    public static List<User> defaultUsers() {
+        return List.of(
                 new User(REPORTER, "สมชาย ใจดี", "somchai@example.com", Set.of(Role.REPORTER), "QA", true,
                         Set.of("PRJ-ALPHA")),
                 new User(ANALYST, "วิภา รักงาน", "wipa@example.com", Set.of(Role.ANALYST, Role.REPORTER), "Dev", true,
@@ -109,7 +106,19 @@ public final class SeedData implements Supplier<Snapshot> {
                         Set.of("PRJ-ALPHA")),
                 new User(ADMIN, "อรุณ ผู้ดูแล", "arun@example.com", Set.of(Role.ADMIN, Role.REVIEWER), "Infra", true),
                 new User(PM, "นภา โครงการ", "napa@example.com", Set.of(Role.PM, Role.REVIEWER), "PMO", true,
-                        Set.of("PRJ-BETA", "PRJ-GAMMA"))));
+                        Set.of("PRJ-BETA", "PRJ-GAMMA")));
+    }
+
+    /**
+     * การตั้งค่าเริ่มต้น.
+     *
+     * @return การตั้งค่า
+     */
+    Settings settings() {
+        Settings s = new Settings();
+        s.setVersion(1);
+        // Step 1: ผู้ใช้ 6 คนคนละบทบาท (สมมติ)
+        s.setUsers(defaultUsers());
         s.setTeams(List.of("Dev", "QA", "SEPG", "PMO", "Infra"));
         s.setProcesses(List.of("Peer Review", "Testing", "Requirement", "Build & Deployment", "Project Planning", "Customer Support"));
         s.setScoreLevels(List.of(

@@ -1,5 +1,6 @@
 import { useParams } from 'react-router';
 import { getFlow } from '../../api/flowApi';
+import { formatCarCode } from '../../api/flowTypes';
 import { ErrorState, Skeleton } from '../../components/States';
 import { useAsync, useErrorText } from '../../lib/hooks';
 import { formatDate } from '../../lib/date';
@@ -27,7 +28,7 @@ export function FlowEffectivenessPrintPage() {
       </div>
       <header>
         <h1>สรุปผลการตรวจประสิทธิผล</h1>
-        <p>{flow.code} · {flow.title}</p>
+        <p>{formatCarCode(flow.code)} · {flow.title}</p>
         <p>วันที่ตรวจ: {formatDate(result.checkedOn, yearFormat)}</p>
       </header>
       <section>
@@ -54,7 +55,7 @@ export function FlowEffectivenessPrintPage() {
                 <td>{measure.before}</td>
                 <td>{measure.after}</td>
                 <td>{measure.lowerIsBetter ? 'ค่าน้อยดีกว่า' : 'ค่ามากดีกว่า'}</td>
-                <td>{measure.changePercent == null ? '-' : `${measure.changePercent.toFixed(2)}%`}</td>
+                <td>{measure.changePercent === null ? '-' : `${measure.changePercent.toFixed(2)}%`}</td>
                 <td>{measure.improved ? 'ดีขึ้น' : 'ยังไม่ดีขึ้น'}</td>
               </tr>
             ))}

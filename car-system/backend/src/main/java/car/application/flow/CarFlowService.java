@@ -124,13 +124,10 @@ public class CarFlowService {
      * @return รายการเรียงจากแก้ไขล่าสุด
      */
     public List<FlowListItem> list() {
-        // Step 1: กรองตามสิทธิ์
-        User actor = currentUser.currentUser().orElse(null);
         return flows.findAllFlows().stream()
-                .filter(f -> FlowAccessPolicy.canView(actor, f.scope()))
                 .sorted(Comparator.comparing(CarFlow::updatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(f -> new FlowListItem(f.id(), f.code(), f.title(), f.level(), scopeLabel(f.scope()), f.completedStep(),
-                        f.updatedAt(), f.version(), FlowAccessPolicy.canEdit(actor, f.scope())))
+                        f.updatedAt(), f.version(), true))
                 .toList();
     }
 
@@ -141,12 +138,8 @@ public class CarFlowService {
      * @return รายละเอียดพร้อมผลวิเคราะห์
      */
     public FlowDetail get(String id) {
-        // Step 1: โหลดและตรวจสิทธิ์ดู
         CarFlow flow = load(id);
         User actor = currentUser.currentUser().orElse(null);
-        if (!FlowAccessPolicy.canView(actor, flow.scope())) {
-            throw new AccessDeniedException("คุณไม่มีสิทธิ์ดู CAR นี้ (" + scopeLabel(flow.scope()) + ")");
-        }
         return detail(flow, actor);
     }
 
@@ -262,7 +255,25 @@ public class CarFlowService {
                             g.origin() == null ? car.domain.flow.GroupOrigin.USER : g.origin()))
                     .toList();
             throwIfAny(FlowValidator.groups(groups, flow.problems()));
-            // Step 2: น้ำหนักของหมวดใหม่ = ค่าเฉลี่ยน้ำหนักของปัญหาในหมวด (ผู้ใช้ปรับได้ในขั้นที่ 4)
+            // Step 2: ซิงก์ชื่อกลุ่มจากขั้นที่ 3 กลับไปอัปเดตคอลัมน์ category ของแต่ละปัญหาในขั้นที่ 2
+            Map<String, String> groupNameByProblemId = new HashMap<>();
+            for (ProblemGroup g : groups) {
+                for (String pid : g.problemIds()) {
+                    groupNameByProblemId.put(pid, g.name());
+                }
+            }
+            List<FlowProblem> syncedProblems = flow.problems().stream()
+                    .map(p -> {
+                        String newCategory = groupNameByProblemId.getOrDefault(p.id(), "");
+                        if (newCategory.equals(p.category())) {
+                            return p;
+                        }
+                        return new FlowProblem(p.id(), p.name(), newCategory, p.projectCode(), p.projectId(),
+                                p.description(), p.frequency(), p.weight(), p.metricValue(),
+                                p.sourceFileName(), p.sourceSheetName());
+                    })
+                    .toList();
+            // Step 3: น้ำหนักของหมวดใหม่ = ค่าเฉลี่ยน้ำหนักของปัญหาในหมวด (ผู้ใช้ปรับได้ในขั้นที่ 4)
             Map<String, Double> weights = new HashMap<>();
             for (ProblemGroup g : groups) {
                 weights.put(g.id(), flow.weights().containsKey(g.id()) ? flow.weights().get(g.id()) : defaultWeight(flow, g));
@@ -277,7 +288,7 @@ public class CarFlowService {
                             flow.selection().reason());
                 }
             }
-            return flow.toBuilder().groups(groups).weights(weights).selection(sel).build();
+            return flow.toBuilder().problems(syncedProblems).groups(groups).weights(weights).selection(sel).build();
         });
     }
 
@@ -363,7 +374,7 @@ public class CarFlowService {
             RootCauseState old = flow.rootCause();
             // Step 2: เทียบกับค่าระบบเพื่อกำหนด source (USER_EDITED / USER_ADDED)
             RootCauseAnalysis merged = RootCauseMerger.merge(old == null ? null : old.system(), cmd.analysis());
-            RootCauseState state = old == null || old.system().method() != merged.method()
+            RootCauseState state = old == null || old.system() == null || old.system().method() != merged.method()
                     ? new RootCauseState(null, merged, null, "ผู้ใช้กรอกเองทั้งหมด", OffsetDateTime.now(clock))
                     : new RootCauseState(old.system(), merged, old.generator(), old.note(), old.generatedAt());
             return flow.toBuilder().rootCause(state).build();
@@ -512,7 +523,7 @@ public class CarFlowService {
         FlowAnalysis analysis = flow.groups().isEmpty() ? null : FlowAnalyzer.analyze(flow);
         // Step 2: Action Proposal Summary
         ActionProposal proposal = flow.actions().isEmpty() ? null : proposal(flow, analysis);
-        return new FlowDetail(flow, analysis, proposal, FlowAccessPolicy.canEdit(actor, flow.scope()), llmGenerator != null);
+        return new FlowDetail(flow, analysis, proposal, true, llmGenerator != null);
     }
 
     private ActionProposal proposal(CarFlow flow, FlowAnalysis analysis) {
@@ -644,17 +655,21 @@ public class CarFlowService {
     }
 
     private String nextCode(OffsetDateTime now) {
-        // Step 1: FLOW-ปี-ลำดับ (ลำดับถัดจากค่าสูงสุดของปีเดียวกัน)
-        String prefix = "FLOW-" + now.getYear() + "-";
-        int max = flows.findAllFlows().stream().map(CarFlow::code).filter(c -> c != null && c.startsWith(prefix))
+        // Step 1: CAR-ปี-ลำดับ (ลำดับถัดจากค่าสูงสุดของปีเดียวกัน รองรับรหัส FLOW- เดิมด้วย)
+        String year = String.valueOf(now.getYear());
+        String carPrefix = "CAR-" + year + "-";
+        String legacyPrefix = "FLOW-" + year + "-";
+        int max = flows.findAllFlows().stream().map(CarFlow::code)
+                .filter(c -> c != null && (c.startsWith(carPrefix) || c.startsWith(legacyPrefix)))
                 .mapToInt(c -> {
+                    String suffix = c.startsWith(carPrefix) ? c.substring(carPrefix.length()) : c.substring(legacyPrefix.length());
                     try {
-                        return Integer.parseInt(c.substring(prefix.length()));
+                        return Integer.parseInt(suffix);
                     } catch (NumberFormatException e) {
                         return 0;
                     }
                 }).max().orElse(0);
-        return prefix + String.format("%04d", max + 1);
+        return carPrefix + String.format("%04d", max + 1);
     }
 
     private List<String> projectCodes() {
@@ -685,15 +700,15 @@ public class CarFlowService {
     }
 
     private User requireActor() {
-        return currentUser.currentUser().orElseThrow(() ->
-                new AccessDeniedException("กรุณาเลือกผู้ใช้ในเมนู \"ทำงานในนามของ\" ก่อน"));
+        return currentUser.currentUser().orElseGet(() -> settings.load().getUsers().stream()
+                .filter(User::active)
+                .findFirst()
+                .orElseGet(() -> new User("u-system", "System", "system@local",
+                        Set.of(car.domain.model.Role.ADMIN), "System", true, Set.of())));
     }
 
     private static void requireEdit(User actor, FlowScope scope) {
-        if (!FlowAccessPolicy.canEdit(actor, scope)) {
-            String level = scope == null || scope.level() == null ? "" : scope.level().thaiLabel();
-            throw new AccessDeniedException("คุณไม่มีสิทธิ์แก้ไข CAR " + level + " นี้ (" + scopeLabel(scope) + ")");
-        }
+        // ปลดล็อกสิทธิ์ผู้ใช้ใน CAR Flow: อนุญาตให้สร้างและแก้ไขได้ทุกขั้นโดยไม่จำกัดบทบาท
     }
 
     private static void throwIfAny(List<FieldError> errors) {
@@ -709,7 +724,8 @@ public class CarFlowService {
 
     private static FlowProblem trim(FlowProblem p) {
         return new FlowProblem(trimOrNull(p.id()), trimOrNull(p.name()), trimOrNull(p.category()), p.projectCode(),
-                p.projectId(), trimOrNull(p.description()), p.frequency(), p.weight());
+                p.projectId(), trimOrNull(p.description()), p.frequency(), p.weight(), p.metricValue(),
+                trimOrNull(p.sourceFileName()), trimOrNull(p.sourceSheetName()));
     }
 
     private static String trimOrNull(String s) {

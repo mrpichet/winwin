@@ -7,13 +7,20 @@ import {
   problemImportRowErrors,
   problemImportSummary,
   previewProblemImport,
-  setActor,
   type FlowListItem,
   type ProblemImportReport,
   type ProblemImportRow,
-  type SessionInfo,
 } from '../problemImportApi';
-import { readActiveWorksheetRows } from '../problemImport';
+import {
+  autoMatchColumns,
+  buildRowsFromMapping,
+  CAR_IMPORT_FIELDS,
+  missingRequiredFields,
+  readActiveWorksheetSnapshot,
+  type CarImportFieldKey,
+  type ColumnMapping,
+  type WorksheetSnapshot,
+} from '../problemImport';
 import {
   selectedValidProblemImportRows,
   selectAllProblemImportRows,
@@ -21,10 +28,11 @@ import {
 } from '../problemImportSelection';
 
 export default function App({ title = 'CAR Excel Import' }: { title?: string }) {
-  const [session, setSession] = useState<SessionInfo | null>(null);
   const [flows, setFlows] = useState<FlowListItem[]>([]);
-  const [actorChoice, setActorChoice] = useState('');
   const [flowId, setFlowId] = useState('');
+  const [snapshot, setSnapshot] = useState<WorksheetSnapshot | null>(null);
+  const [mapping, setMapping] = useState<ColumnMapping | null>(null);
+  const [ignoredHeaders, setIgnoredHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<ProblemImportRow[]>([]);
   const [selectedRowNumbers, setSelectedRowNumbers] = useState<Set<number>>(new Set());
   const [report, setReport] = useState<ProblemImportReport | null>(null);
@@ -32,21 +40,37 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [imported, setImported] = useState(false);
+  const [exportCount, setExportCount] = useState(0);
   const selectedValidRows = selectedValidProblemImportRows(rows, selectedRowNumbers, report);
+
+  const loadFlowsList = async () => {
+    setBusy(true);
+    setError('');
+    setStatus('Loading CAR flows…');
+    try {
+      await getSession();
+      const accessibleFlows = await listFlows();
+      const editable = accessibleFlows.filter((flow) => flow.canEdit);
+      setFlows(editable);
+      if (flowId && !editable.some((f) => f.id === flowId)) {
+        setFlowId('');
+      }
+    } catch (reason) {
+      setError(messageOf(reason));
+    } finally {
+      setBusy(false);
+      setStatus('');
+    }
+  };
 
   useEffect(() => {
     let active = true;
     setBusy(true);
-    setStatus('Loading CAR session…');
+    setStatus('Loading CAR flows…');
     void getSession()
-      .then(async (current) => {
-        if (!active) return;
-        setSession(current);
-        setActorChoice(current.actor?.id ?? '');
-        if (current.actor) {
-          const accessibleFlows = await listFlows();
-          if (active) setFlows(accessibleFlows.filter((flow) => flow.canEdit));
-        }
+      .then(() => listFlows())
+      .then((accessibleFlows) => {
+        if (active) setFlows(accessibleFlows.filter((flow) => flow.canEdit));
       })
       .catch((reason: unknown) => {
         if (active) setError(messageOf(reason));
@@ -63,32 +87,51 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
   }, []);
 
   const resetPreview = () => {
+    setSnapshot(null);
+    setMapping(null);
+    setIgnoredHeaders([]);
     setRows([]);
     setSelectedRowNumbers(new Set());
     setReport(null);
     setError('');
     setStatus('');
     setImported(false);
+    setExportCount(0);
   };
 
-  const chooseActor = async () => {
-    if (!actorChoice) return;
-    setBusy(true);
-    setError('');
-    setStatus('Setting the CAR actor…');
-    try {
-      const current = await setActor(actorChoice);
-      setSession(current);
-      const accessibleFlows = await listFlows();
-      setFlows(accessibleFlows.filter((flow) => flow.canEdit));
-      setFlowId('');
-      resetPreview();
-    } catch (reason) {
-      setError(messageOf(reason));
-    } finally {
-      setBusy(false);
+  const resolveLatestFlow = async (targetFlowId: string): Promise<FlowListItem | null> => {
+    const latestList = (await listFlows()).filter((f) => f.canEdit);
+    setFlows(latestList);
+    return latestList.find((f) => f.id === targetFlowId) ?? null;
+  };
+
+  const runPreviewWithMapping = async (
+    flow: FlowListItem,
+    sheet: WorksheetSnapshot,
+    nextMapping: ColumnMapping
+  ) => {
+    const built = buildRowsFromMapping(sheet, nextMapping);
+    setIgnoredHeaders(built.ignoredHeaders ?? []);
+    if (built.error) {
+      setRows([]);
+      setSelectedRowNumbers(new Set());
+      setReport(null);
+      setError(built.error);
       setStatus('');
+      return;
     }
+    const latestFlow = (await resolveLatestFlow(flow.id)) ?? flow;
+    setRows(built.rows);
+    setSelectedRowNumbers(selectAllProblemImportRows(built.rows));
+    const result = await previewProblemImport(latestFlow.id, latestFlow.version, built.rows, {
+      sourceFileName: sheet.sourceFileName ?? null,
+      sourceSheetName: sheet.sourceSheetName ?? null,
+    });
+    setReport(result);
+    const sourceLabel = sheet.sourceFileName
+      ? `${sheet.sourceFileName}${sheet.sourceSheetName ? ` (${sheet.sourceSheetName})` : ''}`
+      : sheet.address;
+    setStatus(`Preview ready from ${sourceLabel}. Review every row before confirming.`);
   };
 
   const sendToCar = async () => {
@@ -100,41 +143,122 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
     setBusy(true);
     setError('');
     setReport(null);
-    setStatus('Reading the active worksheet and validating rows…');
+    setImported(false);
+    setStatus('Reading the active worksheet…');
     try {
-      const worksheet = await readActiveWorksheetRows();
-      if (worksheet.error) {
-        setError(worksheet.error);
+      const sheet = await readActiveWorksheetSnapshot();
+      if (sheet.error) {
+        setSnapshot(null);
+        setMapping(null);
+        setError(sheet.error);
+        setStatus('');
         return;
       }
-      setRows(worksheet.rows);
-      setSelectedRowNumbers(selectAllProblemImportRows(worksheet.rows));
-      const result = await previewProblemImport(flow.id, flow.version, worksheet.rows);
-      setReport(result);
-      setStatus(`Preview ready from ${worksheet.address}. Review every row before confirming.`);
+      const autoMapped = autoMatchColumns(sheet.headers);
+      setSnapshot(sheet);
+      setMapping(autoMapped);
+      const missing = missingRequiredFields(autoMapped);
+      if (missing.length > 0) {
+        setRows([]);
+        setSelectedRowNumbers(new Set());
+        setIgnoredHeaders([]);
+        setStatus('Some required columns were not auto-matched. Map them below, then click Preview.');
+        return;
+      }
+      setStatus('Validating mapped rows…');
+      await runPreviewWithMapping(flow, sheet, autoMapped);
     } catch (reason) {
+      setStatus('');
       setError(messageOf(reason));
     } finally {
       setBusy(false);
     }
   };
 
-  const confirmImport = async () => {
+  const previewCurrentMapping = async () => {
     const flow = flows.find((candidate) => candidate.id === flowId);
-    if (!flow || !report || selectedValidRows.length === 0 || report.globalErrors.length > 0 || imported) return;
+    if (!flow || !mapping) return;
     setBusy(true);
     setError('');
-    setStatus('Importing rows into CAR…');
+    setReport(null);
+    setImported(false);
+    setStatus('Reading latest worksheet values and validating…');
     try {
-      const outcome = await confirmProblemImport(flow.id, flow.version, selectedValidRows);
+      const freshSheet = await readActiveWorksheetSnapshot();
+      if (freshSheet.error) {
+        setError(freshSheet.error);
+        setStatus('');
+        return;
+      }
+      setSnapshot(freshSheet);
+      await runPreviewWithMapping(flow, freshSheet, mapping);
+    } catch (reason) {
+      setStatus('');
+      setError(messageOf(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateMappingField = (fieldKey: CarImportFieldKey, rawValue: string) => {
+    if (!mapping) return;
+    const nextIndex = rawValue === '' ? null : Number(rawValue);
+    setMapping({ ...mapping, [fieldKey]: Number.isInteger(nextIndex) ? nextIndex : null });
+    setReport(null);
+    setImported(false);
+  };
+
+  const confirmImport = async () => {
+    const flow = flows.find((candidate) => candidate.id === flowId);
+    if (!flow || !report || selectedValidRows.length === 0 || report.globalErrors.length > 0) return;
+    setBusy(true);
+    setError('');
+    setStatus(exportCount > 0 ? 'Re-exporting rows into CAR…' : 'Importing rows into CAR…');
+    try {
+      let rowsToExport = selectedValidRows;
+      let activeSourceFile = snapshot?.sourceFileName ?? null;
+      let activeSourceSheet = snapshot?.sourceSheetName ?? null;
+      if (mapping) {
+        const freshSheet = await readActiveWorksheetSnapshot();
+        if (!freshSheet.error) {
+          activeSourceFile = freshSheet.sourceFileName ?? activeSourceFile;
+          activeSourceSheet = freshSheet.sourceSheetName ?? activeSourceSheet;
+          const built = buildRowsFromMapping(freshSheet, mapping);
+          if (!built.error) {
+            setSnapshot(freshSheet);
+            setIgnoredHeaders(built.ignoredHeaders ?? []);
+            setRows(built.rows);
+            const selectedSet = selectedRowNumbers;
+            const freshSelected = built.rows.filter((r) => selectedSet.has(r.rowNumber));
+            if (freshSelected.length > 0) {
+              rowsToExport = freshSelected;
+            }
+          }
+        }
+      }
+      const latestFlow = (await resolveLatestFlow(flow.id)) ?? flow;
+      const outcome = await confirmProblemImport(latestFlow.id, latestFlow.version, rowsToExport, {
+        sourceFileName: activeSourceFile,
+        sourceSheetName: activeSourceSheet,
+      });
       setReport((current) => current
         ? mergeImportReports(current, outcome.report)
         : outcome.report);
       if (outcome.flow) {
+        const nextCount = exportCount + 1;
         setImported(true);
-        setStatus(`Import complete: ${outcome.report.importedRows} imported, ${outcome.report.failedRows} failed.`);
+        setExportCount(nextCount);
+        const timestamp = new Date().toLocaleTimeString();
+        setStatus(`Exported successfully (${outcome.report.importedRows} rows) at ${timestamp}`);
+        const savedVersion =
+          typeof outcome.flow === 'object' &&
+          outcome.flow !== null &&
+          'version' in outcome.flow &&
+          typeof (outcome.flow as { version?: unknown }).version === 'number'
+            ? (outcome.flow as { version: number }).version
+            : latestFlow.version + 1;
         setFlows((current) => current.map((item) => item.id === flow.id
-          ? { ...item, version: item.version + 1 }
+          ? { ...item, version: savedVersion }
           : item));
       } else {
         setError('The import was not saved. Review the returned row errors.');
@@ -158,56 +282,92 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
       <h2>{title}</h2>
       <p>Send the active worksheet to Step 2: Problem Table. The Excel ID column is ignored; CAR generates IDs. Format Weight as Text to retain more than 15 significant digits.</p>
 
-      {session && (
-        <section style={{ display: 'grid', gap: 8, marginBottom: 16 }}>
-          <label>
-            CAR actor
-            <select
-              aria-label="CAR actor"
-              value={actorChoice}
-              disabled={busy}
-              onChange={(event) => setActorChoice(event.target.value)}
-              style={{ display: 'block', width: '100%', minHeight: 34, marginTop: 4 }}
-            >
-              <option value="">Select actor</option>
-              {session.users.filter((user) => user.active).map((user) => (
-                <option key={user.id} value={user.id}>{user.name}</option>
-              ))}
-            </select>
-          </label>
-          <button type="button" disabled={busy || !actorChoice} onClick={() => void chooseActor()}>
-            Use actor
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+        <label htmlFor="car-flow-select">CAR</label>
+        <button type="button" disabled={busy} onClick={() => void loadFlowsList()} style={{ fontSize: 12 }}>
+          Refresh CARs
+        </button>
+      </div>
+      <select
+        id="car-flow-select"
+        aria-label="CAR"
+        value={flowId}
+        disabled={busy || flows.length === 0}
+        onChange={(event) => {
+          setFlowId(event.target.value);
+          resetPreview();
+        }}
+        style={{ display: 'block', width: '100%', minHeight: 34, marginBottom: 12 }}
+      >
+        <option value="">Select a CAR you can edit</option>
+        {flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.code} — {flow.title}</option>)}
+      </select>
+
+      <button type="button" disabled={busy || !selectedFlow} onClick={() => void sendToCar()}>
+        Send to CAR
+      </button>
+      <button type="button" disabled={busy || (!snapshot && rows.length === 0)} onClick={resetPreview} style={{ marginLeft: 8 }}>
+        Clear preview
+      </button>
+
+      {snapshot && mapping && (
+        <section
+          aria-label="Column Mapping"
+          style={{
+            marginTop: 12,
+            marginBottom: 12,
+            padding: 10,
+            border: '1px solid #d0d7de',
+            borderRadius: 6,
+            background: '#f8fafc',
+          }}
+        >
+          <strong style={{ display: 'block', marginBottom: 6, fontSize: 13 }}>
+            Column Mapping ({snapshot.headers.length} columns detected)
+          </strong>
+          <div style={{ display: 'grid', gap: 6 }}>
+            {CAR_IMPORT_FIELDS.map((field) => (
+              <label key={field.key} style={{ display: 'grid', gridTemplateColumns: '110px 1fr', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                <span>
+                  {field.label}
+                  {field.required ? ' *' : ''}
+                </span>
+                <select
+                  aria-label={`Map ${field.label}`}
+                  value={mapping[field.key] === null ? '' : String(mapping[field.key])}
+                  disabled={busy}
+                  onChange={(event) => updateMappingField(field.key, event.target.value)}
+                  style={{ minHeight: 28, fontSize: 12 }}
+                >
+                  <option value="">— (Skip / Not mapped) —</option>
+                  {snapshot.headers.map((header, index) => (
+                    <option key={`${header}-${index}`} value={String(index)}>
+                      {header}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+          {ignoredHeaders.length > 0 && (
+            <p style={{ margin: '8px 0 4px', fontSize: 12, color: '#57606a' }}>
+              Ignored extra columns: {ignoredHeaders.join(', ')}
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={busy || !selectedFlow}
+            onClick={() => void previewCurrentMapping()}
+            style={{ marginTop: 8 }}
+          >
+            Preview with mapping
           </button>
         </section>
       )}
 
-      <label>
-        CAR
-        <select
-          aria-label="CAR"
-          value={flowId}
-          disabled={busy || flows.length === 0}
-          onChange={(event) => {
-            setFlowId(event.target.value);
-            resetPreview();
-          }}
-          style={{ display: 'block', width: '100%', minHeight: 34, marginTop: 4, marginBottom: 12 }}
-        >
-          <option value="">Select a CAR you can edit</option>
-          {flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.code} — {flow.title}</option>)}
-        </select>
-      </label>
-
-      <button type="button" disabled={busy || !selectedFlow || imported} onClick={() => void sendToCar()}>
-        Send to CAR
-      </button>
-      <button type="button" disabled={busy || rows.length === 0 || imported} onClick={resetPreview} style={{ marginLeft: 8 }}>
-        Clear preview
-      </button>
-
       {status && <p role="status" aria-live="polite">{status}</p>}
       {error && <p role="alert" style={{ color: '#b10e1c' }}>{error}</p>}
-      {flows.length === 0 && session?.actor && !busy && <p>No editable CAR flows are available for this actor.</p>}
+      {flows.length === 0 && !busy && !error && <p>No CAR flows are available yet.</p>}
 
       {report && (
         <section aria-label="Import preview" style={{ marginTop: 16 }}>
@@ -224,14 +384,14 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
             <button
               type="button"
-              disabled={busy || imported}
+              disabled={busy}
               onClick={() => setSelectedRowNumbers(selectAllProblemImportRows(rows))}
             >
               Select All
             </button>
             <button
               type="button"
-              disabled={busy || imported || selectedRowNumbers.size === 0}
+              disabled={busy || selectedRowNumbers.size === 0}
               onClick={() => setSelectedRowNumbers(new Set())}
             >
               Clear Selection
@@ -244,7 +404,7 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr>
-                  {['Select', 'Row', 'Problem Name', 'Category', 'Frequency', 'Weight', 'Project ID', 'Status'].map((header) => (
+                  {['Select', 'Row', 'Problem Name', 'Category', 'Frequency', 'Weight', 'Metric Value', 'Project ID', 'Status'].map((header) => (
                     <th key={header} scope="col" style={{ textAlign: 'left', borderBottom: '1px solid #888', padding: 4 }}>{header}</th>
                   ))}
                 </tr>
@@ -259,7 +419,7 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
                           type="checkbox"
                           aria-label={`Select row ${row.rowNumber}`}
                           checked={selectedRowNumbers.has(row.rowNumber)}
-                          disabled={busy || imported}
+                          disabled={busy}
                           onChange={(event) => {
                             setSelectedRowNumbers((current) =>
                               toggleProblemImportRow(current, row.rowNumber, event.target.checked)
@@ -272,6 +432,7 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
                       <td>{row.category}</td>
                       <td>{row.frequency}</td>
                       <td>{row.weight}</td>
+                      <td>{row.metricValue ?? '—'}</td>
                       <td>{row.projectId}</td>
                       <td>{result?.status ?? '—'}</td>
                     </tr>
@@ -282,10 +443,10 @@ export default function App({ title = 'CAR Excel Import' }: { title?: string }) 
           </div>
           <button
             type="button"
-            disabled={busy || selectedValidRows.length === 0 || report.globalErrors.length > 0 || imported}
+            disabled={busy || selectedValidRows.length === 0 || report.globalErrors.length > 0}
             onClick={() => void confirmImport()}
           >
-            {imported ? 'Imported' : 'Confirm import'}
+            {imported ? 'Re-export to CAR' : 'Confirm import'}
           </button>
         </section>
       )}

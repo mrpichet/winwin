@@ -12,6 +12,9 @@ export interface ProblemImportRow {
   frequency: string;
   weight: string;
   projectId: string;
+  metricValue?: string | null;
+  sourceFileName?: string | null;
+  sourceSheetName?: string | null;
 }
 
 export interface ProblemImportIssue {
@@ -153,18 +156,27 @@ export function listFlows(): Promise<FlowListItem[]> {
 export function previewProblemImport(
   flowId: string,
   version: number,
-  rows: ProblemImportRow[]
+  rows: ProblemImportRow[],
+  source?: { sourceFileName?: string | null; sourceSheetName?: string | null }
 ): Promise<ProblemImportReport> {
   return request(`/flows/${encodeURIComponent(flowId)}/problems/import/preview`, "POST", {
     version,
     rows,
+    ...(source?.sourceFileName ? { sourceFileName: source.sourceFileName } : {}),
+    ...(source?.sourceSheetName ? { sourceSheetName: source.sourceSheetName } : {}),
   });
 }
 
 export function confirmProblemImport(
   flowId: string,
   version: number,
-  rows: ProblemImportRow[]
+  rows: ProblemImportRow[],
+  source?: { sourceFileName?: string | null; sourceSheetName?: string | null }
 ): Promise<ImportOutcome> {
-  return request(`/flows/${encodeURIComponent(flowId)}/problems/import`, "POST", { version, rows });
+  return request(`/flows/${encodeURIComponent(flowId)}/problems/import`, "POST", {
+    version,
+    rows,
+    ...(source?.sourceFileName ? { sourceFileName: source.sourceFileName } : {}),
+    ...(source?.sourceSheetName ? { sourceSheetName: source.sourceSheetName } : {}),
+  });
 }

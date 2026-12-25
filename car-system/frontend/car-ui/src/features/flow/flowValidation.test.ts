@@ -43,6 +43,13 @@ describe('validateScope (ขั้นที่ 1)', () => {
     expect(validateScope({ ...range, from: '2020-01-01', to: '2026-01-01' }).to).toContain('3 ปี');
     expect(validateScope({ ...range, from: '2026-01-01', to: '2026-03-31' })).toEqual({});
   });
+
+  it('รองรับ FMEA อัตโนมัติ (ไม่บังคับเลือกเทคนิคเสริม) และต้องเลือก Process เมื่อตรวจ Step 0', () => {
+    expect(validateScope(SCOPE, [], 'WIP-SE').techniques).toContain('อย่างน้อย 1 เทคนิค');
+    expect(validateScope(SCOPE, ['FMEA'], 'WIP-SE')).toEqual({});
+    expect(validateScope(SCOPE, ['FMEA', 'PICK_CHART', 'PARETO'], null).process).toContain('Process');
+    expect(validateScope(SCOPE, ['FMEA', 'PICK_CHART', 'PARETO'], 'WIP-PM')).toEqual({});
+  });
 });
 
 describe('validateProblems (ขั้นที่ 2)', () => {
@@ -78,7 +85,8 @@ describe('validateGroups (ขั้นที่ 3)', () => {
       { id: 'g2', name: 'B', problemIds: ['P3'], origin: 'USER' },
     ];
     expect(validateGroups(ok, ps)).toEqual({});
-    expect(validateGroups([ok[0] as ProblemGroup], ps).groups).toContain('ไม่ได้จัดกลุ่ม 1 รายการ');
+    // อนุญาตให้มีปัญหาที่ยังไม่ได้จัดกลุ่มเหลืออยู่ได้
+    expect(validateGroups([ok[0] as ProblemGroup], ps)).toEqual({});
     const dup = validateGroups([...ok, { id: 'g3', name: ' a ', problemIds: ['P1'], origin: 'USER' }], ps);
     expect(dup['groups[2].name']).toContain('ซ้ำ');
     expect(dup['groups[2].problemIds']).toContain('หลายกลุ่ม');

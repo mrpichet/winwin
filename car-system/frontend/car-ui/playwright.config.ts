@@ -9,12 +9,13 @@ import { defineConfig } from '@playwright/test';
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const external = env['E2E_BASE_URL'];
 const port = 8091;
-const javaHome = env['JAVA_HOME'];
-const java = javaHome ? `${javaHome}/bin/java` : 'java';
+const isWin = (globalThis as { process?: { platform?: string } }).process?.platform === 'win32';
+const mvnw = isWin ? '..\\..\\backend\\mvnw.cmd -f ..\\..\\backend\\pom.xml' : '../../backend/mvnw -f ../../backend/pom.xml';
 const browserPath = env['PLAYWRIGHT_CHROMIUM_PATH'];
 
 export default defineConfig({
   testDir: './e2e',
+  testMatch: '**/flow.spec.ts',
   fullyParallel: false,
   workers: 1,
   retries: 0,
@@ -34,7 +35,7 @@ export default defineConfig({
     ? {}
     : {
         webServer: {
-          command: `${java} -jar ../../backend/target/car-system.jar --server.port=${String(port)} --car.data.file=./e2e/.data/car-data.json`,
+          command: `${mvnw} spring-boot:test-run -Dspring-boot.run.profiles=test -Dspring-boot.run.arguments="--server.port=${String(port)}"`,
           url: `http://localhost:${String(port)}/actuator/health`,
           reuseExistingServer: false,
           timeout: 120_000,

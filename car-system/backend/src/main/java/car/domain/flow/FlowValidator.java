@@ -85,10 +85,16 @@ public final class FlowValidator {
         if (problems.size() > MAX_PROBLEMS) {
             e.add(new FieldError("problems", "ปัญหาต้องไม่เกิน " + MAX_PROBLEMS + " รายการ"));
         }
-        // Step 2: ลำดับคอลัมน์ต้องเป็นชุดคอลัมน์มาตรฐานครบและไม่ซ้ำ
-        if (columnOrder != null && !columnOrder.isEmpty()
-                && (columnOrder.size() != CarFlow.DEFAULT_COLUMNS.size() || !new HashSet<>(columnOrder).containsAll(CarFlow.DEFAULT_COLUMNS))) {
-            e.add(new FieldError("columnOrder", "ลำดับคอลัมน์ต้องมีคอลัมน์มาตรฐานครบทุกคอลัมน์"));
+        // Step 2: ลำดับคอลัมน์ต้องเป็นชุดคอลัมน์มาตรฐานครบและไม่ซ้ำ (รองรับทั้ง 7 คอลัมน์เดิมและ 8 คอลัมน์ที่เพิ่ม metricValue)
+        if (columnOrder != null && !columnOrder.isEmpty()) {
+            Set<String> cols = new HashSet<>(columnOrder);
+            boolean matchesLegacy = columnOrder.size() == CarFlow.DEFAULT_COLUMNS.size()
+                    && cols.containsAll(CarFlow.DEFAULT_COLUMNS);
+            boolean matchesExtended = columnOrder.size() == CarFlow.EXTENDED_COLUMNS.size()
+                    && cols.containsAll(CarFlow.EXTENDED_COLUMNS);
+            if (!matchesLegacy && !matchesExtended) {
+                e.add(new FieldError("columnOrder", "ลำดับคอลัมน์ต้องมีคอลัมน์มาตรฐานครบทุกคอลัมน์"));
+            }
         }
         // Step 3: ตรวจทีละแถว
         Set<String> ids = new HashSet<>();
@@ -99,10 +105,13 @@ public final class FlowValidator {
             if (p.id() == null || p.id().isBlank() || p.id().length() > 50 || !ids.add(p.id())) {
                 e.add(new FieldError(f + ".id", "รหัสปัญหาว่าง ยาวเกิน หรือซ้ำ"));
             }
-            if (!duplicateKeys.add(ProblemDuplicateKey.of(p))) {
+            boolean hasName = p.name() != null && !p.name().isBlank();
+            if (hasName && !duplicateKeys.add(ProblemDuplicateKey.of(p))) {
                 e.add(new FieldError(f + ".name", "ข้อมูลซ้ำกับรายการเดิมหรือแถวอื่นในไฟล์"));
             }
-            required(e, f + ".name", p.name(), "ชื่อปัญหา", MAX_TEXT);
+            if (p.name() != null && p.name().length() > MAX_TEXT) {
+                e.add(new FieldError(f + ".name", "ชื่อปัญหาต้องไม่เกิน " + MAX_TEXT + " ตัวอักษร"));
+            }
             if (p.category() != null && p.category().length() > MAX_NAME) {
                 e.add(new FieldError(f + ".category", "หมวดต้องไม่เกิน " + MAX_NAME + " ตัวอักษร"));
             }
@@ -127,11 +136,12 @@ public final class FlowValidator {
     }
 
     private record ProblemDuplicateKey(String name, String category, String description, String projectCode,
-                                       int frequency, BigDecimal weight) {
+                                       int frequency, BigDecimal weight, BigDecimal metricValue) {
         static ProblemDuplicateKey of(FlowProblem problem) {
             return new ProblemDuplicateKey(problem.name(), problem.category(), problem.description(),
                     problem.projectCode(), problem.frequency(),
-                    problem.weight() == null ? null : problem.weight().stripTrailingZeros());
+                    problem.weight() == null ? null : problem.weight().stripTrailingZeros(),
+                    problem.metricValue() == null ? null : problem.metricValue().stripTrailingZeros());
         }
     }
 
@@ -176,11 +186,7 @@ public final class FlowValidator {
                 }
             }
         }
-        // Step 3: ทุกปัญหาต้องถูกจัดกลุ่ม
-        long missing = problemIds.stream().filter(id -> !assigned.containsKey(id)).count();
-        if (missing > 0) {
-            e.add(new FieldError("groups", "ยังมีปัญหาที่ไม่ได้จัดกลุ่ม " + missing + " รายการ"));
-        }
+        // อนุญาตให้มีปัญหาที่ยังไม่ได้จัดกลุ่มเหลืออยู่ได้ (ผู้ใช้เลือกไม่นำบางปัญหาเข้ากลุ่มเพื่อวิเคราะห์ต่อได้)
         return e;
     }
 
@@ -319,8 +325,9 @@ public final class FlowValidator {
             }
             required(e, f + ".title", a.title(), "ชื่อมาตรการ", MAX_NAME);
             required(e, f + ".details", a.details(), "รายละเอียด", MAX_TEXT);
-            if (a.ownerId() == null || !activeUsers.contains(a.ownerId())) {
-                e.add(new FieldError(f + ".ownerId", "กรุณาเลือกผู้รับผิดชอบที่ใช้งานอยู่"));
+            if (a.ownerId() == null || a.ownerId().isBlank()
+                    || (!activeUsers.isEmpty() && !activeUsers.contains(a.ownerId()))) {
+                e.add(new FieldError(f + ".ownerId", "กรุณาระบุผู้รับผิดชอบ"));
             }
             if (a.dueDate() == null) {
                 e.add(new FieldError(f + ".dueDate", "กรุณาระบุกำหนดเสร็จ"));

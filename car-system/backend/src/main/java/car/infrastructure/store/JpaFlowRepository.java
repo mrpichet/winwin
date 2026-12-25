@@ -101,6 +101,7 @@ public class JpaFlowRepository implements FlowRepository {
         if (heads.reserveExpected(id, expectedVersion + 1, expectedVersion) == 0) {
             throw versionConflictOrNotFound(id, expectedVersion);
         }
+        deleteWorkspaceDetails(id);
         deleteDetails(id);
         heads.deleteById(id);
     }
@@ -108,6 +109,7 @@ public class JpaFlowRepository implements FlowRepository {
     @Transactional
     public void replaceAllFlows(List<CarFlow> replacement) {
         List<String> ids = heads.findAll().stream().map(head -> head.id).toList();
+        ids.forEach(this::deleteWorkspaceDetails);
         ids.forEach(this::deleteDetails);
         heads.deleteAllInBatch();
         entityManager.clear();
@@ -135,7 +137,8 @@ public class JpaFlowRepository implements FlowRepository {
                 "select e from JpaFlowProblem e where e.id.flowId = :id order by e.position",
                 JpaFlowEntities.FlowProblem.class, flowId);
         List<FlowProblem> problems = problemRows.stream().map(row -> new FlowProblem(row.id.key, row.name,
-                row.category, row.projectCode, row.projectId, row.description, row.frequency, row.weight)).toList();
+                row.category, row.projectCode, row.projectId, row.description, row.frequency, row.weight,
+                row.metricValue, row.sourceFileName, row.sourceSheetName)).toList();
         List<String> columns = select(
                 "select e from JpaFlowProblemColumn e where e.id.flowId = :id order by e.position",
                 JpaFlowEntities.FlowProblemColumn.class, flowId).stream().map(row -> row.id.key).toList();
@@ -270,6 +273,9 @@ public class JpaFlowRepository implements FlowRepository {
             row.description = problem.description();
             row.frequency = problem.frequency();
             row.weight = problem.weight();
+            row.metricValue = problem.metricValue();
+            row.sourceFileName = problem.sourceFileName();
+            row.sourceSheetName = problem.sourceSheetName();
             entityManager.persist(row);
         }
         for (int i = 0; i < flow.columnOrder().size(); i++) {
@@ -409,6 +415,20 @@ public class JpaFlowRepository implements FlowRepository {
                     item.source().name(), category, cause, level, question, answer, failureMode, effect,
                     severity, occurrence, detection));
         }
+    }
+
+    private void deleteWorkspaceDetails(String flowId) {
+        delete("delete from JpaFlowFishbone e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowFiveWhysStep e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowRcSummaryDetail e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowStep6Fmea e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowSelectedRcMethod e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowTeamMember e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowStep4PickChart e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowStep4Fmea e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowSelectedTechnique e where e.id.flowId = :id", flowId);
+        delete("delete from JpaFlowActionProposal e where e.id.flowId = :id", flowId);
+        entityManager.flush();
     }
 
     private void deleteDetails(String flowId) {

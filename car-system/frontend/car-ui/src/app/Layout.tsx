@@ -1,40 +1,28 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router';
 import { errorMessage } from '../api/errors';
-import { ROLE_LABEL } from '../lib/labels';
 import { useSession } from './session';
 import { applyTheme, loadTheme, type ThemeMode } from './theme';
-import { useToast } from './toast';
 
 const NAV: { to: string; label: string }[] = [
-  { to: '/flows', label: 'CAR Flow (Org/Project)' },
-  { to: '/settings', label: 'ตั้งค่า' },
+  { to: '/flows/organization', label: 'CAR Organization Database' },
+  { to: '/flows/project', label: 'CAR Project Database' },
+  { to: '/flows/product-service', label: 'CAR Product & Service Database' },
 ];
 
 /**
- * โครงหน้าหลัก: ส่วนหัว (เมนู, "ทำงานในนามของ", โหมดสี) และพื้นที่เนื้อหา.
+ * โครงหน้าหลัก: ส่วนหัว (เมนู, โหมดสี) และพื้นที่เนื้อหา.
  * @param props children
  * @returns JSX
  */
 export function Layout({ children }: { children: ReactNode }) {
-  // Step 1: session และ toast
+  // Step 1: session และธีมสี
   const session = useSession();
-  const toast = useToast();
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
-  // Step 2: เปลี่ยนผู้กระทำ
-  const onActor = async (userId: string) => {
-    try {
-      await session.setActor(userId);
-      const u = session.users.find((x) => x.id === userId);
-      toast.show(`ทำงานในนามของ ${u?.name ?? userId}`, 'info');
-    } catch (e) {
-      toast.show(errorMessage(e), 'error');
-    }
-  };
-  // Step 3: render
+  // Step 2: render
   return (
     <div className="app">
       <a href="#main" className="skip-link">
@@ -45,28 +33,9 @@ export function Layout({ children }: { children: ReactNode }) {
           <span className="brand-mark" aria-hidden="true">
             CAR
           </span>
-          <span className="brand-text">ระบบวิเคราะห์สาเหตุและแก้ไขปัญหา</span>
+          <span className="brand-text">Causal Analysis and Resolution</span>
         </div>
         <div className="header-controls">
-          <label className="actor-select">
-            <span>ทำงานในนามของ</span>
-            <select
-              data-testid="actor-select"
-              value={session.actor?.id ?? ''}
-              onChange={(e) => {
-                void onActor(e.target.value);
-              }}
-            >
-              <option value="" disabled>
-                — เลือกผู้ใช้ —
-              </option>
-              {session.users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({u.roles.map((r) => ROLE_LABEL[r]).join(', ')})
-                </option>
-              ))}
-            </select>
-          </label>
           <div className="theme-control">
             <span className="theme-control-label">ธีม</span>
             <button
@@ -97,11 +66,6 @@ export function Layout({ children }: { children: ReactNode }) {
           ))}
         </ul>
       </nav>
-      {session.ready && !session.actor && (
-        <div className="banner banner-warning" role="note">
-          ยังไม่ได้เลือกผู้ใช้ — เลือกชื่อในเมนู "ทำงานในนามของ" ก่อนบันทึกหรืออนุมัติข้อมูล (ระบบนี้ไม่มีการยืนยันตัวตน)
-        </div>
-      )}
       {session.error !== null && (
         <div className="banner banner-danger" role="alert">
           {errorMessage(session.error)}

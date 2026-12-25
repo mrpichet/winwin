@@ -10,8 +10,10 @@ import car.domain.flow.ProblemRecord;
 import car.domain.model.AuditEntry;
 import car.domain.model.Car;
 import car.domain.model.Channel;
+import car.domain.model.Project;
 import car.domain.model.Settings;
 import jakarta.persistence.EntityManager;
+import car.infrastructure.seed.SeedData;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,21 +28,20 @@ import java.util.Optional;
 @Repository
 public class JpaBusinessRepository implements CarRepository, SettingsRepository, AuditLogRepository,
         ProblemRecordRepository {
-    private static final int SETTINGS_ID = 1;
-
     private final JpaCarDataRepository cars;
-    private final JpaSettingsDataRepository settings;
+    private final JpaProjectDataRepository projects;
     private final JpaAuditDataRepository audit;
     private final JpaProblemDataRepository problems;
     private final JsonMapper mapper;
     private final Clock clock;
     private final EntityManager entityManager;
 
-    public JpaBusinessRepository(JpaCarDataRepository cars, JpaSettingsDataRepository settings,
-                                 JpaAuditDataRepository audit, JpaProblemDataRepository problems, Clock clock,
+    public JpaBusinessRepository(JpaCarDataRepository cars, JpaProjectDataRepository projects,
+                                 JpaAuditDataRepository audit,
+                                 JpaProblemDataRepository problems, Clock clock,
                                  EntityManager entityManager) {
         this.cars = cars;
-        this.settings = settings;
+        this.projects = projects;
         this.audit = audit;
         this.problems = problems;
         this.mapper = JsonMappers.snapshotMapper();
@@ -102,29 +103,21 @@ public class JpaBusinessRepository implements CarRepository, SettingsRepository,
     @Override
     @Transactional(readOnly = true)
     public Settings load() {
-        JpaSettingsEntity entity = settings.findById(SETTINGS_ID)
-                .orElseThrow(() -> new IllegalStateException("System settings have not been initialized"));
-        Settings result = mapper.readValue(entity.getPayload(), Settings.class);
-        result.setVersion(entity.getVersion());
+        Settings result = new Settings();
+        result.setVersion(1);
+        result.setProjects(projects.findAllByOrderByPositionAscCodeAsc().stream()
+                .map(JpaBusinessRepository::toProject).toList());
+        result.setUsers(SeedData.defaultUsers());
         return result;
     }
 
     @Override
     @Transactional
     public Settings save(Settings updated, long expectedVersion) {
-        JpaSettingsEntity current = settings.findById(SETTINGS_ID)
-                .orElseThrow(() -> new IllegalStateException("System settings have not been initialized"));
-        if (current.getVersion() != expectedVersion) {
-            throw new VersionConflictException(expectedVersion, current.getVersion());
-        }
-        Settings stored = copy(updated);
-        stored.setVersion(expectedVersion + 1);
-        int count = settings.updateExpected(stored.getVersion(), mapper.writeValueAsString(stored), expectedVersion);
-        if (count == 0) {
-            long actual = settings.findById(SETTINGS_ID).orElseThrow().getVersion();
-            throw new VersionConflictException(expectedVersion, actual);
-        }
-        return copy(stored);
+        replaceProjects(updated);
+        Settings saved = load();
+        saved.setVersion(expectedVersion + 1);
+        return saved;
     }
 
     @Override
@@ -157,7 +150,8 @@ public class JpaBusinessRepository implements CarRepository, SettingsRepository,
 
     @Transactional(readOnly = true)
     public boolean isEmpty() {
-        return cars.count() == 0 && settings.count() == 0 && audit.count() == 0 && problems.count() == 0;
+        return cars.count() == 0 && projects.count() == 0
+                && audit.count() == 0 && problems.count() == 0;
     }
 
     @Transactional
@@ -166,9 +160,7 @@ public class JpaBusinessRepository implements CarRepository, SettingsRepository,
             throw new IllegalStateException("Cannot import snapshot because JPA business tables are not empty");
         }
         if (snapshot.settings() != null) {
-            Settings importedSettings = copy(snapshot.settings());
-            settings.save(new JpaSettingsEntity(SETTINGS_ID, importedSettings.getVersion(),
-                    mapper.writeValueAsString(importedSettings)));
+            replaceProjects(snapshot.settings());
         }
         int imported = 0;
         int carPosition = 0;
@@ -189,7 +181,7 @@ public class JpaBusinessRepository implements CarRepository, SettingsRepository,
             imported++;
         }
         cars.flush();
-        settings.flush();
+        projects.flush();
         audit.flush();
         problems.flush();
         return imported;
@@ -200,20 +192,14 @@ public class JpaBusinessRepository implements CarRepository, SettingsRepository,
         problems.deleteAllInBatch();
         audit.deleteAllInBatch();
         cars.deleteAllInBatch();
-        settings.deleteAllInBatch();
+        projects.deleteAllInBatch();
         entityManager.clear();
     }
 
     @Transactional(readOnly = true)
     public Snapshot snapshot(List<car.domain.flow.CarFlow> flows) {
         List<Car> allCars = findAll();
-        Settings allSettings = settings.findById(SETTINGS_ID)
-                .map(entity -> {
-                    Settings result = mapper.readValue(entity.getPayload(), Settings.class);
-                    result.setVersion(entity.getVersion());
-                    return result;
-                })
-                .orElse(null);
+        Settings allSettings = load();
         List<AuditEntry> allAudit = audit.findAll().stream()
                 .sorted(java.util.Comparator.comparing(JpaAuditEntryEntity::getAt)
                         .thenComparing(JpaAuditEntryEntity::getId))
@@ -221,6 +207,22 @@ public class JpaBusinessRepository implements CarRepository, SettingsRepository,
         List<ProblemRecord> allProblems = findAllProblemRecords();
         return new Snapshot(Snapshot.CURRENT_SCHEMA_VERSION, OffsetDateTime.now(clock), allSettings,
                 allCars, allAudit, flows, allProblems);
+    }
+
+    private void replaceProjects(Settings value) {
+        projects.deleteAllInBatch();
+        entityManager.flush();
+
+        int pPos = 0;
+        for (Project p : value.getProjects()) {
+            if (p == null || p.code() == null || p.code().isBlank()) continue;
+            projects.save(new JpaProjectEntity(p.code(), p.name() == null ? p.code() : p.name(), p.active(), pPos++));
+        }
+        projects.flush();
+    }
+
+    private static Project toProject(JpaProjectEntity entity) {
+        return new Project(entity.getCode(), entity.getName(), entity.isActive());
     }
 
     private Car toCar(JpaCarEntity entity) {

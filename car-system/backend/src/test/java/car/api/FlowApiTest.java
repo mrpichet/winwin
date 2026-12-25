@@ -240,20 +240,19 @@ class FlowApiTest {
     }
 
     @Test
-    @DisplayName("สิทธิ์: Analyst สร้าง Organization CAR ไม่ได้ และแก้ Project CAR ของโครงการที่ไม่ได้สังกัดไม่ได้ (403)")
+    @DisplayName("การเข้าถึง: สร้าง Organization/Project CAR และดูรายการ CAR Flow ได้โดยไม่ติดข้อจำกัดบทบาท")
     void authorization() throws Exception {
         actor("u-wipa");
         mvc.perform(json(post("/api/v1/flows"), "{\"title\":\"x\",\"level\":\"ORGANIZATION\",\"mode\":\"PROJECTS\","
                         + "\"projectCodes\":[\"PRJ-ALPHA\",\"PRJ-BETA\"],\"technique\":\"PARETO\"}"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("forbidden"));
+                .andExpect(status().isCreated());
         mvc.perform(json(post("/api/v1/flows"), "{\"title\":\"x\",\"level\":\"PROJECT\",\"mode\":\"PROJECTS\","
-                + "\"projectCodes\":[\"PRJ-GAMMA\"],\"technique\":\"PARETO\"}")).andExpect(status().isForbidden());
-        // Step 1: ผู้ใช้ที่ไม่ใช่สมาชิก PRJ-BETA มองไม่เห็น CAR Flow ตัวอย่าง
+                + "\"projectCodes\":[\"PRJ-GAMMA\"],\"technique\":\"PARETO\"}")).andExpect(status().isCreated());
         actor("u-somchai");
         JsonNode list = mapper.readTree(mvc.perform(get("/api/v1/flows").session(session)).andReturn().getResponse()
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
-        assertEquals(0, list.size());
-        mvc.perform(get("/api/v1/flows/flow-seed-0001").session(session)).andExpect(status().isForbidden());
+        assertTrue(list.size() >= 1);
+        mvc.perform(get("/api/v1/flows/flow-seed-0001").session(session)).andExpect(status().isOk());
     }
 
     @Test

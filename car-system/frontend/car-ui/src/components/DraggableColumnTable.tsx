@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { reorderList } from '../lib/listUtils';
 
 /** นิยามคอลัมน์ของตาราง. */
 export interface ColumnDef<T> {
@@ -10,6 +11,8 @@ export interface ColumnDef<T> {
   render: (row: T, index: number) => ReactNode;
   /** จัดชิดขวา (ตัวเลข) */
   numeric?: boolean;
+  /** ตรึงคอลัมน์ไว้ด้านซ้ายสุด (ไม่เลื่อนตามแนวนอน) */
+  sticky?: boolean;
 }
 
 /**
@@ -20,17 +23,7 @@ export interface ColumnDef<T> {
  * @returns ลำดับใหม่
  */
 export function moveColumn(order: readonly string[], from: number, to: number): string[] {
-  // Step 1: ตำแหน่งไม่ถูกต้อง หรือไม่ได้ย้าย → คืนสำเนาเดิม
-  const next = [...order];
-  if (from === to || from < 0 || to < 0 || from >= next.length || to >= next.length) {
-    return next;
-  }
-  // Step 2: ตัดออกแล้วแทรกที่ใหม่
-  const [item] = next.splice(from, 1);
-  if (item !== undefined) {
-    next.splice(to, 0, item);
-  }
-  return next;
+  return reorderList(order, from, to);
 }
 
 /**
@@ -62,6 +55,7 @@ export function DraggableColumnTable<T>({
   testId = 'draggable-table',
   emptyText = 'ไม่มีข้อมูล',
   rowActions,
+  onRowReorder,
 }: {
   caption: string;
   rows: T[];
@@ -73,6 +67,8 @@ export function DraggableColumnTable<T>({
   emptyText?: string;
   /** ปุ่มจัดการท้ายแถว (คอลัมน์คงที่ ไม่ร่วมการลากสลับ) */
   rowActions?: (row: T, index: number) => ReactNode;
+  /** Callback เมื่อผู้ใช้ลากสลับลำดับแถว (Drag-and-Drop) */
+  onRowReorder?: (fromIndex: number, toIndex: number) => void;
 }) {
   // Step 1: ลำดับที่ใช้แสดง และ state ระหว่างลาก
   const keys = columns.map((c) => c.key);
@@ -80,6 +76,8 @@ export function DraggableColumnTable<T>({
   const byKey = new Map(columns.map((c) => [c.key, c]));
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
+  const [dragRowIdx, setDragRowIdx] = useState<number | null>(null);
+  const [overRowIdx, setOverRowIdx] = useState<number | null>(null);
   const [announce, setAnnounce] = useState('');
   // Step 2: ย้ายคอลัมน์และประกาศให้โปรแกรมอ่านหน้าจอ
   const move = (from: number, to: number) => {
@@ -101,19 +99,22 @@ export function DraggableColumnTable<T>({
             {shown.map((k, i) => {
               const col = byKey.get(k);
               if (!col) return null;
+              const isSticky = Boolean(col.sticky);
               return (
                 <th
                   key={k}
                   scope="col"
-                  draggable
+                  draggable={!isSticky}
                   data-testid={`col-${k}`}
-                  className={`drag-th${col.numeric ? ' num' : ''}${dragKey === k ? ' dragging' : ''}${overKey === k && dragKey !== k ? ' drop-target' : ''}`}
+                  className={`drag-th${col.numeric ? ' num' : ''}${isSticky ? ' sticky-col' : ''}${dragKey === k ? ' dragging' : ''}${overKey === k && dragKey !== k && !isSticky ? ' drop-target' : ''}`}
                   onDragStart={(e) => {
+                    if (isSticky) return;
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', k);
                     setDragKey(k);
                   }}
                   onDragOver={(e) => {
+                    if (isSticky) return;
                     e.preventDefault();
                     e.dataTransfer.dropEffect = 'move';
                     setOverKey(k);
@@ -122,9 +123,10 @@ export function DraggableColumnTable<T>({
                     setOverKey((o) => (o === k ? null : o));
                   }}
                   onDrop={(e) => {
+                    if (isSticky) return;
                     e.preventDefault();
                     const from = shown.indexOf(dragKey ?? e.dataTransfer.getData('text/plain'));
-                    if (from >= 0) move(from, i);
+                    if (from >= 0 && !byKey.get(shown[from] ?? '')?.sticky) move(from, i);
                     setDragKey(null);
                     setOverKey(null);
                   }}
@@ -134,34 +136,38 @@ export function DraggableColumnTable<T>({
                   }}
                 >
                   <span className="drag-th-inner">
-                    <span className="drag-handle" aria-hidden="true">
-                      ⋮⋮
-                    </span>
+                    {!isSticky && (
+                      <span className="drag-handle" aria-hidden="true">
+                        ⋮⋮
+                      </span>
+                    )}
                     <span>{col.header}</span>
-                    <span className="drag-th-moves">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`ย้ายคอลัมน์ ${col.header} ไปทางซ้าย`}
-                        disabled={i === 0}
-                        onClick={() => {
-                          move(i, i - 1);
-                        }}
-                      >
-                        ‹
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`ย้ายคอลัมน์ ${col.header} ไปทางขวา`}
-                        disabled={i === shown.length - 1}
-                        onClick={() => {
-                          move(i, i + 1);
-                        }}
-                      >
-                        ›
-                      </button>
-                    </span>
+                    {!isSticky && (
+                      <span className="drag-th-moves">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`ย้ายคอลัมน์ ${col.header} ไปทางซ้าย`}
+                          disabled={i === 0 || Boolean(byKey.get(shown[i - 1] ?? '')?.sticky)}
+                          onClick={() => {
+                            move(i, i - 1);
+                          }}
+                        >
+                          ‹
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`ย้ายคอลัมน์ ${col.header} ไปทางขวา`}
+                          disabled={i === shown.length - 1}
+                          onClick={() => {
+                            move(i, i + 1);
+                          }}
+                        >
+                          ›
+                        </button>
+                      </span>
+                    )}
                   </span>
                 </th>
               );
@@ -182,14 +188,51 @@ export function DraggableColumnTable<T>({
             </tr>
           )}
           {rows.map((r, ri) => (
-            <tr key={rowKey(r, ri)}>
+            <tr
+              key={rowKey(r, ri)}
+              draggable={Boolean(onRowReorder)}
+              className={overRowIdx === ri && dragRowIdx !== ri ? 'row-drop-target' : undefined}
+              data-testid={`${testId}-row-${String(ri)}`}
+              onDragStart={(e) => {
+                if (!onRowReorder) return;
+                setDragRowIdx(ri);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/row-index', String(ri));
+              }}
+              onDragOver={(e) => {
+                if (!onRowReorder || dragRowIdx === null) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                setOverRowIdx(ri);
+              }}
+              onDragLeave={() => {
+                setOverRowIdx((prev) => (prev === ri ? null : prev));
+              }}
+              onDrop={(e) => {
+                if (!onRowReorder || dragRowIdx === null) return;
+                e.preventDefault();
+                if (dragRowIdx !== ri) {
+                  onRowReorder(dragRowIdx, ri);
+                }
+                setDragRowIdx(null);
+                setOverRowIdx(null);
+              }}
+              onDragEnd={() => {
+                setDragRowIdx(null);
+                setOverRowIdx(null);
+              }}
+            >
               {shown.map((k) => {
                 const col = byKey.get(k);
-                return col ? (
-                  <td key={k} className={col.numeric ? 'num' : undefined}>
+                if (!col) return null;
+                const cls = [col.numeric ? 'num' : '', col.sticky ? 'sticky-col' : '']
+                  .filter(Boolean)
+                  .join(' ');
+                return (
+                  <td key={k} className={cls || undefined}>
                     {col.render(r, ri)}
                   </td>
-                ) : null;
+                );
               })}
               {rowActions && <td>{rowActions(r, ri)}</td>}
             </tr>

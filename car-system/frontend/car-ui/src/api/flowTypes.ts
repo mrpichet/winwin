@@ -39,6 +39,9 @@ export interface FlowProblem {
   description: string | null;
   frequency: number;
   weight: number | string;
+  metricValue?: number | string | null;
+  sourceFileName?: string | null;
+  sourceSheetName?: string | null;
 }
 
 /** กลุ่มปัญหา (ProblemGroup) */
@@ -259,6 +262,7 @@ export interface FlowListItem {
   title: string;
   level: CarLevel;
   scopeLabel: string;
+  product?: string | null;
   completedStep: number;
   updatedAt: string;
   version: number;
@@ -279,18 +283,41 @@ export interface ScopeInput {
 /** ค่า alpha ที่อนุญาต */
 export const ALPHAS = [0.01, 0.05, 0.1] as const;
 
-/** ชื่อขั้นทั้ง 9 (ตรงกับ FlowStep ฝั่ง backend) */
+/** ชื่อขั้นทั้ง 8 ของ CAR Workflow */
 export const FLOW_STEPS = [
-  'ขอบเขตและเทคนิค',
-  'ตารางปัญหา',
-  'จัดกลุ่มปัญหา',
-  'คำนวณและวิเคราะห์',
-  'เลือกปัญหาที่จะแก้',
-  'วิเคราะห์สาเหตุราก',
-  'ยืนยันสาเหตุ',
+  'ขั้นตอนที่ 0 : วิเคราะห์สาเหตุที่แท้จริงของปัญหา (Initial CAR)',
+  'ขั้นตอนที่ 1.1 : รวบรวมปัญหา (List Problems)',
+  'ขั้นตอนที่ 1.2 : จัดกลุ่มปัญหา (Categorize Problems)',
+  'ขั้นตอนที่ 1.3 : คำนวณและวิเคราะห์ (Calculate and Analyze Problems)',
+  'ขั้นตอนที่ 1.4 : เลือกปัญหาที่จะแก้ (Select Problems)',
+  'ขั้นตอนที่ 2 : วิเคราะห์สาเหตุของปัญหาและนำเสนอวิธีแก้ (Analyze Root Cause & Propose Action Proposals)',
   'มาตรการแก้ไข',
   'ตรวจประสิทธิผล',
 ] as const;
+
+/**
+ * แปลง completedStep จาก backend (0–9) เป็นความคืบหน้าฝั่ง UI (0–8 หลังนำขั้นยืนยันสาเหตุออก).
+ */
+export function toUiCompletedStep(backendCompletedStep: number): number {
+  if (backendCompletedStep <= 6) return Math.max(0, backendCompletedStep);
+  if (backendCompletedStep === 7) return 6;
+  return Math.min(8, backendCompletedStep - 1);
+}
+
+/**
+ * จัดรูปแบบรหัส CAR ให้ใช้ prefix "CAR-" เสมอ (แปลงรหัส FLOW- เดิมเป็น CAR- สำหรับการแสดงผล).
+ */
+export function formatCarCode(code: string): string {
+  return code.replace(/^FLOW-/i, 'CAR-');
+}
+
+/**
+ * ตัดคำว่า "โครงการ" ออกจากข้อความขอบเขต เพื่อแสดงเฉพาะรหัสโครงการในคอลัมน์ Project Code.
+ */
+export function formatProjectCodesLabel(scopeLabel: string): string {
+  const cleaned = scopeLabel.replace(/^โครงการ\s*/u, '').trim();
+  return cleaned || '—';
+}
 
 /** ป้ายกิ่ง 6M */
 export const FISHBONE_LABEL: Record<FishboneCategory, string> = {

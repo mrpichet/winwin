@@ -1,6 +1,8 @@
 package car.api.config;
 
 import car.application.flow.CarFlowService;
+import car.application.flow.FlowWorkspaceService;
+import car.application.flow.ProblemImportService;
 import car.application.port.CurrentUserService;
 import car.domain.flow.rootcause.RootCauseGenerator;
 import car.domain.flow.rootcause.RuleBasedRootCauseGenerator;
@@ -10,6 +12,7 @@ import car.infrastructure.llm.JdkHttpLlmTransport;
 import car.infrastructure.llm.LlmTransport;
 import car.infrastructure.store.JpaBusinessRepository;
 import car.infrastructure.store.JpaFlowRepository;
+import car.infrastructure.store.JpaFlowWorkspaceRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -88,5 +91,15 @@ public class FlowConfig {
         }
         // Step 2: ประกอบ service
         return new CarFlowService(flows, repo, repo, repo, repo, currentUser, rule, llmGenerator, clock);
+    }
+
+    @Bean
+    public FlowWorkspaceService flowWorkspaceService(JpaFlowRepository flows, JpaFlowWorkspaceRepository workspaces) {
+        return new FlowWorkspaceService(flows, workspaces);
+    }
+
+    @Bean
+    public ProblemImportService problemImportService(CarFlowService flows, JpaBusinessRepository repo) {
+        return new ProblemImportService(flows, repo);
     }
 }

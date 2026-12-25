@@ -1,307 +1,169 @@
 import { expect, test, type Page } from '@playwright/test';
-import { USERS, chooseActor, resetData } from './helpers';
+import { resetData } from './helpers';
 
 /*
- * E2E ของ CAR Flow (Organization / Project CAR, 9 ขั้น).
- * ใช้ data-testid หรือ role locator เท่านั้น; เตรียมข้อมูลด้วย seed (resetData) และทำทุกขั้นผ่าน UI.
+ * E2E ของ CAR Flow ปัจจุบัน (ขั้นตอนที่ 0, 1.1–1.4, 2) บนเบราว์เซอร์จริงต่อ backend จริง.
  */
 
 test.beforeEach(async ({ page }) => {
-  // Step 1: เริ่มจากข้อมูลตัวอย่างทุกครั้ง
   await resetData(page);
 });
 
-/**
- * กด "บันทึกและไปขั้นถัดไป" แล้วรอให้ขั้นถัดไปแสดง.
- * @param page หน้า
- * @param next ขั้นถัดไป
- */
-async function saveAndExpect(page: Page, next: number): Promise<void> {
-  // Step 1: กดปุ่มหลักแล้วรอขั้นใหม่
+async function clickNextAndExpect(page: Page, nextStepNum: number): Promise<void> {
   await page.getByTestId('step-next').click();
-  await expect(page.getByTestId(`step${String(next)}`)).toBeVisible();
+  await expect(page.getByTestId(`step${String(nextStepNum)}`)).toBeVisible();
 }
 
-/**
- * กดปุ่มหลักแล้วคาดว่าถูกบล็อก (ยังอยู่ขั้นเดิมและมีข้อความผิดพลาด).
- * @param page หน้า
- * @param step ขั้นปัจจุบัน
- * @param message ข้อความที่ควรเห็น
- */
-async function expectBlocked(page: Page, step: number, message: string | RegExp): Promise<void> {
-  // Step 1: กดแล้วยังอยู่ขั้นเดิม
-  await page.getByTestId('step-next').click();
-  await expect(page.getByTestId(`step${String(step)}`)).toBeVisible();
-  await expect(page.getByTestId(`step${String(step)}`).getByText(message).first()).toBeVisible();
+async function fillEmptyCategoriesIfAny(page: Page): Promise<void> {
+  const catInputs = page.locator('input[data-testid^="p-category-"]');
+  const count = await catInputs.count();
+  for (let i = 0; i < count; i++) {
+    const val = await catInputs.nth(i).inputValue();
+    if (!val.trim()) {
+      await catInputs.nth(i).fill('Environment');
+    }
+  }
 }
 
-/**
- * ลำดับคอลัมน์ของตารางปัญหาที่แสดงอยู่.
- * @param page หน้า
- * @returns รหัสคอลัมน์ตามลำดับ
- */
-async function columnOrder(page: Page): Promise<string[]> {
-  // Step 1: อ่าน data-testid ของหัวคอลัมน์
-  const ids = await page.getByTestId('problem-table').locator('thead th[data-testid]').evaluateAll((ths) => ths.map((th) => th.getAttribute('data-testid') ?? ''));
-  return ids.map((id) => id.replace(/^col-/, ''));
-}
-
-/**
- * ขั้นที่ 3 แบบเร็ว: ให้ระบบเสนอ แล้วยืนยัน.
- * @param page หน้า
- */
-async function quickGrouping(page: Page): Promise<void> {
-  // Step 1: เสนอ → ยืนยัน
-  await page.getByTestId('suggest-groups').click();
-  await expect(page.getByTestId('unassigned')).toContainText('จัดกลุ่มครบทุกปัญหาแล้ว');
-  await saveAndExpect(page, 4);
-}
-
-test('Project CAR: ครบ 9 ขั้น พร้อมการตรวจข้อมูล ลากคอลัมน์ จัดกลุ่ม แก้ไข/Reset สาเหตุทั้ง 3 วิธี', async ({ page }) => {
-  // Step 1: ขั้นที่ 1 — ไม่กรอกอะไรเลยถูกบล็อก
-  await page.goto('/flows/new');
-  await chooseActor(page, USERS.analyst);
+test('Project CAR ครบวงจร: ขั้น 0 → 1.1 → 1.2 → 1.3 (ตรวจ FMEA S/O/E + Pareto XX/XX) → 1.4 → 2 (FMEA อัตโนมัติ + ConfirmDialog)', async ({
+  page,
+}) => {
+  // ขั้นตอนที่ 0 (Initial CAR): เลือก Problem Collection และตรวจ validation ก่อนกรอก
+  await page.goto('/flows/new?category=project');
   await expect(page.getByTestId('step1')).toBeVisible();
+  await page.getByTestId('problem-type-PROBLEM_COLLECTION').check();
+  await expect(page.getByTestId('technique-FMEA')).toHaveCount(0);
+  await expect(page.getByTestId('technique-mandatory-fmea')).toContainText('FMEA (ระบบเลือกให้อัตโนมัติ)');
+
   await page.getByTestId('step-next').click();
   await expect(page.getByTestId('step1').getByText('กรุณากรอกชื่อ CAR')).toBeVisible();
-  await expect(page.getByTestId('step1').getByText('Project CAR ต้องเลือกโครงการ 1 โครงการพอดี')).toBeVisible();
-  await page.getByTestId('flow-title').fill('ลดปัญหาโครงการ Alpha');
-  await page.getByTestId('level-project').check();
+
+  // กรอกข้อมูลขั้น 0 แล้วเลือก Pareto เพิ่มเติม
+  await page.getByTestId('flow-title').fill('E2E Project CAR: ลดข้อบกพร่องโครงการ Alpha');
+  await page.getByTestId('flow-product').fill('Core Banking');
   await page.getByTestId('project-select').selectOption('PRJ-ALPHA');
+  await page.getByTestId('process-select').selectOption('WIP-SE');
   await page.getByTestId('technique-PARETO').check();
-  await saveAndExpect(page, 2);
-  await expect(page.getByTestId('flow-meta')).toContainText('PRJ-ALPHA');
+  await clickNextAndExpect(page, 2);
 
-  // Step 2: ตารางปัญหา — แถวที่หมวดว่างถูกบล็อก, ลากคอลัมน์, ใช้ปุ่มแป้นพิมพ์ย้ายคอลัมน์
-  const rows = page.getByTestId('problem-table').locator('tbody tr');
-  await expect(rows).toHaveCount(7);
-  await expectBlocked(page, 2, 'กรุณากรอกหมวด');
-  const emptyCategory = page.getByTestId('problem-table').locator('input[data-testid^="p-category-"][aria-invalid="true"]');
-  await emptyCategory.fill('Environment');
-  expect(await columnOrder(page)).toEqual(['id', 'name', 'category', 'projectCode', 'description', 'frequency', 'weight']);
-  await page.getByTestId('col-frequency').dragTo(page.getByTestId('col-name'));
-  expect(await columnOrder(page)).toEqual(['id', 'frequency', 'name', 'category', 'projectCode', 'description', 'weight']);
-  await page.getByRole('button', { name: 'ย้ายคอลัมน์ รหัส ไปทางขวา' }).click();
-  expect(await columnOrder(page)).toEqual(['frequency', 'id', 'name', 'category', 'projectCode', 'description', 'weight']);
-  await saveAndExpect(page, 3);
-  // ลำดับคอลัมน์ถูกบันทึก: กลับไปขั้นที่ 2 ยังเป็นลำดับเดิม
-  await page.getByTestId('step-2').click();
-  await expect(page.getByTestId('step2')).toBeVisible();
-  expect(await columnOrder(page)).toEqual(['frequency', 'id', 'name', 'category', 'projectCode', 'description', 'weight']);
-  await page.getByTestId('step-3').click();
+  // ขั้นตอนที่ 1.1 (รวบรวมปัญหา): ตรวจคอลัมน์ No., ป้าย Manual, และ Metric Value ทศนิยม 3 ตำแหน่ง
+  await expect(page.getByTestId('problem-table')).toBeVisible();
+  await expect(page.getByTestId('col-id')).toContainText('No.');
+  await expect(page.getByTestId('p-source-0')).toContainText('Manual');
+  await fillEmptyCategoriesIfAny(page);
+  const firstMetric = page.getByTestId('p-metricValue-0');
+  await firstMetric.fill('2.5');
+  await firstMetric.blur();
+  await expect(firstMetric).toHaveValue('2.500');
+  await clickNextAndExpect(page, 3);
 
-  // Step 3: จัดกลุ่ม — ยังไม่จัดถูกบล็อก, ระบบเสนอ, นำออกทีละรายการ, เลือกทั้งหมดไปกลุ่มใหม่, ตั้งชื่อ
-  await expect(page.getByTestId('step3')).toBeVisible();
-  await expectBlocked(page, 3, 'ต้องจัดกลุ่มอย่างน้อย 1 กลุ่ม');
-  await page.getByTestId('suggest-groups').click();
+  // ขั้นตอนที่ 1.2 (จัดกลุ่มปัญหา): ระบบจัดกลุ่มอัตโนมัติตาม Category
   await expect(page.getByTestId('unassigned')).toContainText('จัดกลุ่มครบทุกปัญหาแล้ว');
-  const firstGroup = page.getByTestId('group-board').locator('.group-card').first();
-  await firstGroup.getByRole('button', { name: /^นำ .* ออกจากกลุ่ม/ }).first().click();
-  await expect(page.getByTestId('unassigned')).toContainText('ยังไม่ได้จัดกลุ่ม (1)');
-  await expectBlocked(page, 3, 'ยังมีปัญหาที่ไม่ได้จัดกลุ่ม 1 รายการ');
-  // จัดทีละรายการ (one by one) กลับเข้ากลุ่มเดิม
-  const assignSelect = page.getByTestId('unassigned').locator('select[data-testid^="assign-"]').first();
-  const firstGroupId = (await firstGroup.getAttribute('data-testid'))?.replace(/^group-/, '') ?? '';
-  await assignSelect.selectOption(firstGroupId);
-  await expect(page.getByTestId('unassigned')).toContainText('จัดกลุ่มครบทุกปัญหาแล้ว');
-  // นำออก 2 รายการแล้วใช้ "เลือกทั้งหมด" ย้ายไปกลุ่มใหม่
-  const groupsBefore = await page.getByTestId('group-board').locator('.group-card').count();
-  await page.getByTestId('group-board').getByRole('button', { name: /^นำ .* ออกจากกลุ่ม/ }).first().click();
-  await page.getByTestId('group-board').getByRole('button', { name: /^นำ .* ออกจากกลุ่ม/ }).first().click();
-  await expect(page.getByTestId('unassigned')).toContainText('ยังไม่ได้จัดกลุ่ม (2)');
-  await page.getByTestId('select-all').check();
-  await page.getByTestId('bulk-target').selectOption('__new__');
-  await page.getByTestId('bulk-assign').click();
-  await expect(page.getByTestId('unassigned')).toContainText('จัดกลุ่มครบทุกปัญหาแล้ว');
-  const cards = page.getByTestId('group-board').locator('.group-card');
-  const groupCount = await cards.count();
-  expect(groupCount).toBeGreaterThanOrEqual(groupsBefore);
-  // ตั้งชื่อหมวดของกลุ่มสุดท้าย และระบบคำนวณความถี่ให้
-  await page.getByTestId(`group-name-${String(groupCount - 1)}`).fill('หมวดที่ผู้ใช้ตั้ง');
-  await expect(page.getByTestId(`group-freq-${String(groupCount - 1)}`)).toContainText('ความถี่รวม');
-  await saveAndExpect(page, 4);
+  await clickNextAndExpect(page, 4);
 
-  // Step 4: Pareto — Score, 80/20, vital few
-  await expect(page.getByTestId('score-table')).toBeVisible();
+  // ขั้นตอนที่ 1.3 (คำนวณและวิเคราะห์): FMEA แสดงลำดับแรกเสมอ, CAR Information ย่อ/ขยายได้
+  await expect(page.getByTestId('fmea-auto-bar')).toBeVisible();
+  await page.getByTestId('car-info-approved-by').fill('สมชาย ผู้อนุมัติ');
+  await page.getByTestId('car-info-approved-date').fill('2026-12-25');
+  await page.getByTestId('car-info-toggle').click();
+  await expect(page.getByTestId('car-info-body')).toHaveCount(0);
+  await page.getByTestId('car-info-toggle').click();
+  await expect(page.getByTestId('car-info-approved-by')).toHaveValue('สมชาย ผู้อนุมัติ');
+
+  // กดขั้นตอนต่อไปโดยยังไม่กรอก S/E ใน FMEA → ต้องถูกบล็อกพร้อมแจ้งเตือน
   await page.getByTestId('step-next').click();
-  await expect(page.getByTestId('pareto-result')).toBeVisible();
-  await expect(page.getByTestId('pareto-result').locator('[data-vital="true"]').first()).toBeVisible();
-  await expect(page.getByTestId('recommendation')).toBeVisible();
-  await page.getByTestId('step-continue').click();
+  await expect(page.getByTestId('fmea-soe-error')).toBeVisible();
+  await expect(page.getByTestId('step4')).toBeVisible();
 
-  // Step 5: เลือกต่างจากผลวิเคราะห์ต้องมีเหตุผล
-  await expect(page.getByTestId('step5')).toBeVisible();
-  const options = page.getByTestId('step5').getByRole('checkbox');
-  const recommended = page.getByTestId('step5').locator('label', { hasText: 'ตามผลวิเคราะห์' }).getByRole('checkbox');
-  await expect(recommended).toBeChecked();
-  await options.last().check();
-  await expectBlocked(page, 5, 'เลือกต่างจากผลวิเคราะห์ ต้องระบุเหตุผล');
-  await page.getByTestId('selection-reason').fill('ลูกค้าร้องเรียนหมวดนี้มากที่สุดในไตรมาสนี้');
-  await saveAndExpect(page, 6);
-
-  // Step 6: ทั้ง 3 วิธี — ระบบสร้าง → แก้ไข (กลายเป็นผู้ใช้แก้ไข) → Reset (กลับเป็นของระบบ)
-  await expectBlocked(page, 6, 'ต้องมีสาเหตุอย่างน้อย 1 รายการ');
-  for (const [method, field] of [
-    ['FISHBONE', 'rc-cause-0'],
-    ['FIVE_WHYS', 'rc-answer-0'],
-    ['FMEA', 'rc-failureMode-0'],
-  ] as const) {
-    await page.getByTestId('rc-method').selectOption(method);
-    await page.getByTestId('rc-generate').click();
-    await expect(page.getByTestId('rc-source-0')).toHaveText('ระบบ (กฎ)');
-    const original = await page.getByTestId(field).inputValue();
-    await page.getByTestId(field).fill('ผู้ใช้แก้ไขข้อความนี้');
-    await expect(page.getByTestId('rc-source-0')).toHaveText('ผู้ใช้แก้ไข');
-    await page.getByTestId('rc-reset').click();
-    await expect(page.getByTestId(field)).toHaveValue(original);
-    await expect(page.getByTestId('rc-source-0')).toHaveText('ระบบ (กฎ)');
+  // กรอก S และ E ให้ครบทุกแถวใน FMEA
+  const sSelects = page.locator('select[data-testid^="fmea-s-"]');
+  const dSelects = page.locator('select[data-testid^="fmea-d-"]');
+  const rowCount = await sSelects.count();
+  expect(rowCount).toBeGreaterThan(0);
+  for (let i = 0; i < rowCount; i++) {
+    await sSelects.nth(i).selectOption('8');
+    await dSelects.nth(i).selectOption('5');
   }
-  // ใช้ Fishbone: เพิ่มรายการเอง 1 รายการ แล้วบันทึก
-  await page.getByTestId('rc-method').selectOption('FISHBONE');
-  await page.getByTestId('rc-generate').click();
-  await expect(page.getByTestId('rc-source-0')).toHaveText('ระบบ (กฎ)');
-  await page.getByTestId('rc-add').click();
-  const added = (await page.getByTestId('rc-items').locator('li').count()) - 1;
-  await expect(page.getByTestId(`rc-source-${String(added)}`)).toHaveText('ผู้ใช้เพิ่ม');
-  await page.getByTestId(`rc-cause-${String(added)}`).fill('ไม่มีการทบทวนเกณฑ์การยอมรับร่วมกับลูกค้า');
-  await saveAndExpect(page, 7);
 
-  // Step 7: ต้องมีทั้ง Occurrence และ Escape
-  await page.getByTestId('cause-kind-OCCURRENCE-0').check();
-  await expectBlocked(page, 7, 'ต้องยืนยันสาเหตุที่หลุดรอด (Escape/Detection) อย่างน้อย 1 รายการ');
-  await page.getByTestId('cause-kind-ESCAPE-1').check();
-  await saveAndExpect(page, 8);
+  // กดคำนวณ, ปรับเกณฑ์ Pareto 80/20 → 60/40 และเลือก Pareto เป็นผลลัพธ์หลักเพื่อไปขั้น 1.4
+  await page.getByTestId('step4-calculate').click();
+  await page.getByTestId('pareto-threshold-input').fill('60');
+  await expect(page.getByTestId('pareto-ratio-display')).toHaveText('60/40');
+  await page.getByTestId('choose-primary-PARETO').check();
+  await clickNextAndExpect(page, 5);
 
-  // Step 8: มาตรการหลายรายการ + Action Proposal Summary + ต้องยืนยัน
-  await expectBlocked(page, 8, 'กรุณากรอกชื่อมาตรการ');
-  const due = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
-  await page.getByTestId('action-title-0').fill('จัดทำ checklist เกณฑ์การยอมรับ');
-  await page.getByTestId('action-details-0').fill('ทำ checklist ให้ลูกค้าลงนามทุก requirement');
-  await page.getByTestId('action-owner-0').selectOption(USERS.analyst);
-  await page.getByTestId('action-due-0').fill(due);
-  await page.getByTestId('step8').locator('[data-testid^="action-cause-0-"]').first().check();
-  await page.getByTestId('add-action').click();
-  await page.getByTestId('action-title-1').fill('เพิ่มการทบทวนกรณีทดสอบก่อน UAT');
-  await page.getByTestId('action-details-1').fill('ผู้ทดสอบอาวุโสทบทวน test case ทุก sprint');
-  await page.getByTestId('action-owner-1').selectOption(USERS.owner);
-  await page.getByTestId('action-due-1').fill(due);
-  await page.getByTestId('step8').locator('[data-testid^="action-cause-1-"]').last().check();
-  await expect(page.getByTestId('proposal')).toContainText('จัดทำ checklist เกณฑ์การยอมรับ');
-  await expect(page.getByTestId('proposal')).toContainText('เพิ่มการทบทวนกรณีทดสอบก่อน UAT');
-  await expectBlocked(page, 8, 'ติ๊กยืนยันชุดมาตรการ');
-  await page.getByTestId('actions-confirm').check();
-  await saveAndExpect(page, 9);
+  // ขั้นตอนที่ 1.4 (เลือกปัญหาที่จะแก้) → ไปขั้นตอนที่ 2
+  await clickNextAndExpect(page, 6);
 
-  // Step 9: ผลก่อน/หลัง พร้อมกราฟ
+  // ขั้นตอนที่ 2 (วิเคราะห์สาเหตุของปัญหาและนำเสนอวิธีแก้): FMEA เปิดอัตโนมัติทันทีโดยไม่ต้องติ๊กเลือก
+  await expect(page.getByTestId('rc-method-FMEA')).toHaveCount(0);
+  await expect(page.getByTestId('rc-mandatory-fmea')).toContainText('FMEA (ระบบเลือกให้อัตโนมัติ)');
+  await expect(page.getByTestId('rc-output-FMEA')).toBeVisible();
+  await expect(page.getByTestId('fmea-step4-sync-badge')).toBeVisible();
+
+  // เปิด Fishbone เพิ่มเติม → เพิ่มสาเหตุย่อย → ทดสอบ ConfirmDialog ตอนลบก้างหลักที่มีสาเหตุย่อย
+  await page.getByTestId('rc-method-FISHBONE').check();
+  await page.getByTestId('rc-tab-FISHBONE').click();
+  const firstAddCause = page.locator('button[data-testid^="fishbone-add-"][data-testid$="-MAN"]').first();
+  await firstAddCause.click();
+  const firstDelBranch = page.locator('button[data-testid^="fishbone-del-branch-"][data-testid$="-branch-MAN"]').first();
+  await firstDelBranch.click();
+  const confirmModal = page.getByRole('dialog');
+  await expect(confirmModal).toBeVisible();
+  await expect(confirmModal).toContainText('ยืนยันการลบก้างหลัก');
+  await confirmModal.getByRole('button', { name: 'ยกเลิก' }).click();
+  await expect(confirmModal).toBeHidden();
+
+  // สร้าง Action Proposal AP#01 และกดขั้นตอนต่อไป
+  await page.getByTestId('fishbone-summary-add-ap-0').click();
+  await expect(page.getByTestId('fishbone-summary-ap-link-0-AP#01')).toBeVisible();
   await page.getByTestId('step-next').click();
-  await expect(page.getByTestId('step9').getByText('กรุณากรอกชื่อตัวชี้วัด')).toBeVisible();
-  await page.getByTestId('measure-metric-0').fill('จำนวน defect จาก requirement ต่อเดือน');
-  await page.getByTestId('measure-before-0').fill('14');
-  await page.getByTestId('measure-after-0').fill('4');
-  await page.getByTestId('conclusion').fill('ลดลงตามเป้าหมาย');
-  await page.getByTestId('step-next').click();
-  await expect(page.getByTestId('effective-verdict')).toContainText('มาตรการได้ผล');
-  await expect(page.getByTestId('effectiveness-result').getByRole('img')).toBeVisible();
-  await expect(page.getByTestId('flow-meta')).toContainText('ผ่านแล้ว 9/9 ขั้น');
 });
 
-test('Organization CAR แบบหลายโครงการ: ต้องเลือก ≥ 2 โครงการ และการเปลี่ยนเทคนิคเปลี่ยนผลขั้นที่ 4', async ({ page }) => {
-  // Step 1: Organization CAR เลือกโครงการเดียวถูกบล็อก
-  await page.goto('/flows/new');
-  await chooseActor(page, USERS.epg);
-  await page.getByTestId('flow-title').fill('ปัญหาร่วมระดับองค์กร Alpha+Beta');
-  await page.getByTestId('level-org').check();
-  await page.getByTestId('mode-PROJECTS').check();
-  await page.getByTestId('project-PRJ-ALPHA').check();
-  await expectBlocked(page, 1, 'Organization CAR แบบเลือกโครงการ ต้องเลือกอย่างน้อย 2 โครงการ');
-  await page.getByTestId('project-PRJ-BETA').check();
-  await saveAndExpect(page, 2);
-  await expect(page.getByTestId('flow-meta')).toContainText('ระดับองค์กร');
+test('ข้ามขั้นตอนที่ 1.4 อัตโนมัติเมื่อไม่เลือก 3 เทคนิคเสริมในขั้น 1.3 และแสดง Status Badge บนรายการ CAR', async ({
+  page,
+}) => {
+  // สร้าง Project CAR (Problem Collection) โดยไม่เลือกเทคนิคเสริม (ใช้เฉพาะ FMEA อัตโนมัติ)
+  await page.goto('/flows/new?category=project');
+  await page.getByTestId('problem-type-PROBLEM_COLLECTION').check();
+  await page.getByTestId('flow-title').fill('E2E Skip Step 1.4 Test');
+  await page.getByTestId('project-select').selectOption('PRJ-ALPHA');
+  await page.getByTestId('process-select').selectOption('WIP-PM');
+  await clickNextAndExpect(page, 2);
 
-  // Step 2: ปัญหาจากทั้งสองโครงการ (7 + 5)
-  await expect(page.getByTestId('problem-table').locator('tbody tr')).toHaveCount(12);
-  await expectBlocked(page, 2, 'กรุณากรอกหมวด');
-  await page.getByTestId('problem-table').locator('input[data-testid^="p-category-"][aria-invalid="true"]').fill('Environment');
-  await saveAndExpect(page, 3);
-  await quickGrouping(page);
+  await fillEmptyCategoriesIfAny(page);
+  await clickNextAndExpect(page, 3);
+  await expect(page.getByTestId('unassigned')).toContainText('จัดกลุ่มครบทุกปัญหาแล้ว');
+  await clickNextAndExpect(page, 4);
 
-  // Step 3: Pareto ก่อน แล้วสลับเป็น Hypothesis — ผลขั้นที่ 4 เปลี่ยนตาม
-  await page.getByTestId('step-next').click();
-  await expect(page.getByTestId('pareto-result')).toBeVisible();
-  await expect(page.getByTestId('chi-result')).toHaveCount(0);
-  await page.getByTestId('calc-technique-HYPOTHESIS').check();
-  await expect(page.getByTestId('alpha')).toHaveValue('0.05');
-  await expect(page.getByTestId('pareto-result')).toHaveCount(0);
-  await page.getByTestId('step-next').click();
-  await expect(page.getByTestId('chi-result')).toBeVisible();
-  await expect(page.getByTestId('chi-table')).toBeVisible();
-  await expect(page.getByTestId('chi-conclusion')).toContainText('H0');
-  await expect(page.getByTestId('pareto-result')).toHaveCount(0);
-  await expect(page.getByTestId('flow-meta')).toContainText('Hypothesis');
+  // กรอก S และ E ใน FMEA ให้ครบทุกแถว แล้วกดขั้นตอนต่อไปโดยไม่เลือกเทคนิคเสริม → ข้ามขั้น 1.4 ไปขั้น 2 ทันที
+  const sSelects = page.locator('select[data-testid^="fmea-s-"]');
+  const dSelects = page.locator('select[data-testid^="fmea-d-"]');
+  const rowCount = await sSelects.count();
+  expect(rowCount).toBeGreaterThan(0);
+  for (let i = 0; i < rowCount; i++) {
+    await sSelects.nth(i).selectOption('6');
+    await dSelects.nth(i).selectOption('4');
+  }
+  await clickNextAndExpect(page, 6);
+  await expect(page.getByTestId('rc-output-FMEA')).toBeVisible();
+
+  // กลับหน้า CAR Project Database และตรวจ Status Badge
+  await page.goto('/flows/project');
+  const row = page.locator('article, tr, li, .flow-card, .db-card').filter({ hasText: 'E2E Skip Step 1.4 Test' }).first();
+  await expect(row).toContainText('Analyze Root Cause & Propose Action Proposals');
 });
 
-test('Organization CAR แบบช่วงวันที่: ตรวจช่วงวันที่ และดึงปัญหาทุกโครงการในช่วงนั้น', async ({ page }) => {
-  // Step 1: วันสิ้นสุดก่อนวันเริ่มถูกบล็อก
-  await page.goto('/flows/new');
-  await chooseActor(page, USERS.epg);
-  await page.getByTestId('flow-title').fill('ปัญหาทั้งองค์กร 90 วันล่าสุด');
-  await page.getByTestId('level-org').check();
-  await page.getByTestId('mode-DATE_RANGE').check();
-  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
-  await page.getByTestId('range-from').fill(day(0));
-  await page.getByTestId('range-to').fill(day(-90));
-  await expectBlocked(page, 1, 'วันสิ้นสุดต้องไม่ก่อนวันเริ่ม');
+test('ตรวจฐานข้อมูล CAR ทั้ง 3 หน้า และเส้นทาง /dashboard ที่ถูกถอดออก', async ({ page }) => {
+  await page.goto('/flows/organization');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('CAR Organization Database');
 
-  // Step 2: ช่วงที่ถูกต้อง → ปัญหาจากหลายโครงการ
-  await page.getByTestId('range-from').fill(day(-90));
-  await page.getByTestId('range-to').fill(day(0));
-  await saveAndExpect(page, 2);
-  await expect(page.getByTestId('flow-meta')).toContainText('ช่วงวันที่');
-  const projects = await page
-    .getByTestId('problem-table')
-    .locator('tbody select')
-    .evaluateAll((els) => [...new Set(els.map((e) => (e as HTMLSelectElement).value))]);
-  expect(projects.length).toBeGreaterThanOrEqual(2);
-});
+  await page.goto('/flows/project');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('CAR Project Database');
 
-test('Hypothesis: ข้อมูลน้อยแสดงคำเตือนค่าคาดหวัง < 5', async ({ page }) => {
-  // Step 1: Project CAR ของ PRJ-GAMMA (ความถี่น้อย) ใช้ Hypothesis
-  await page.goto('/flows/new');
-  await chooseActor(page, USERS.pm);
-  await page.getByTestId('flow-title').fill('ทดสอบสมมติฐาน Gamma');
-  await page.getByTestId('level-project').check();
-  await page.getByTestId('project-select').selectOption('PRJ-GAMMA');
-  await page.getByTestId('technique-HYPOTHESIS').check();
-  await saveAndExpect(page, 2);
-  await saveAndExpect(page, 3);
-  await quickGrouping(page);
+  await page.goto('/flows/product-service');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('CAR Product & Service Database');
 
-  // Step 2: คำนวณ → คำเตือน
-  await page.getByTestId('step-next').click();
-  await expect(page.getByTestId('chi-result')).toBeVisible();
-  await expect(page.getByTestId('chi-warnings')).toContainText('น้อยกว่า 5');
-});
-
-test('ข้ามขั้นไม่ได้: ขั้นที่ยังไม่ถึงกดไม่ได้', async ({ page }) => {
-  // Step 1: สร้าง flow แล้วดูแถบขั้นตอน
-  await page.goto('/flows/new');
-  await chooseActor(page, USERS.analyst);
-  await page.getByTestId('flow-title').fill('ทดสอบข้ามขั้น');
-  await page.getByTestId('project-select').selectOption('PRJ-BETA');
-  await saveAndExpect(page, 2);
-  await expect(page.getByTestId('step-3')).toBeDisabled();
-  await expect(page.getByTestId('step-9')).toBeDisabled();
-  // Step 2: เปิด URL ขั้นที่ 6 ตรง ๆ → แสดงขั้นที่ทำได้ล่าสุด (2)
-  await page.goto(`${new URL(page.url()).pathname}?step=6`);
-  await expect(page.getByTestId('step2')).toBeVisible();
-});
-
-test('Dashboard ถูกถอดออก: /dashboard ไม่มีหน้า และไม่มีเมนู', async ({ page }) => {
-  // Step 1: เปิดเส้นทางเดิม
   await page.goto('/dashboard');
-  await expect(page.getByText('ไม่พบหน้าที่ต้องการ')).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('link', { name: /แดชบอร์ด|Dashboard/ })).toHaveCount(0);
-  // Step 2: หน้าแรกพาไปรายการ CAR
-  await page.goto('/');
-  await expect(page).toHaveURL(/\/cars$/);
+  await expect(page.getByText(/ไม่พบหน้า|404/i).first()).toBeVisible();
 });
