@@ -349,6 +349,120 @@
 }
 
 /* ---------- Histogram Output ---------- */
+.histogram-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.histogram-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.histogram-control-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 140px;
+  flex: 1 1 150px;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-strong);
+  color: var(--text-muted);
+}
+
+.histogram-control-field input {
+  width: 100%;
+}
+
+.histogram-control-actions {
+  display: flex;
+  align-items: center;
+}
+
+.histogram-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.histogram-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+}
+
+.histogram-grid-line {
+  stroke: var(--divider);
+  stroke-width: 1;
+}
+
+.histogram-axis-line {
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.histogram-bar-rect {
+  fill: var(--primary, #2563eb);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+  transition: opacity 120ms ease;
+}
+
+.histogram-bar-rect:hover {
+  opacity: 0.88;
+}
+
+.histogram-bar-count {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.histogram-tick-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.histogram-axis-title {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.histogram-curve-path {
+  stroke: #334155;
+  pointer-events: none;
+}
+
+[data-theme='dark'] .histogram-curve-path {
+  stroke: #e2e8f0;
+}
+
+.histogram-swatch-bar {
+  background: var(--primary, #2563eb);
+}
+
+.histogram-swatch-line {
+  display: inline-block;
+  width: 1.5rem;
+  height: 0;
+  border-top: 2.5px dashed #334155;
+}
+
+[data-theme='dark'] .histogram-swatch-line {
+  border-top-color: #e2e8f0;
+}
+
 .histogram-vertical-wrap {
   display: flex;
   flex-direction: column;
@@ -1144,4 +1258,253 @@ ol.stack {
   .flow-nav .btn {
     width: 100%;
   }
+}
+
+/* ---------- Step 2: Problem Source File Badge ---------- */
+.problem-name-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.problem-source-badge {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+  width: fit-content;
+}
+
+.problem-source-excel {
+  background: var(--info-bg);
+  color: var(--info);
+  border: 1px solid var(--border);
+}
+
+.problem-source-manual {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+/* ---------- Histogram Hover Tooltip ---------- */
+.histogram-bar-rect-active {
+  filter: brightness(0.92);
+}
+
+.histogram-tooltip {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(15, 23, 42, 0.14));
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.histogram-tooltip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--divider);
+  font-size: var(--font-size-sm);
+}
+
+.histogram-tooltip-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-right: 0.25rem;
+}
+
+.histogram-tooltip-item {
+  padding: var(--space-2);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: var(--font-size-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.histogram-tooltip-row {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.histogram-tooltip-key {
+  color: var(--text-muted);
+}
+
+.histogram-tooltip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  color: var(--text-muted);
+}
+
+.histogram-tooltip-desc {
+  color: var(--text);
+  word-break: break-word;
+}
+
+/* ---------- Step 2: Sticky Left ID Column ---------- */
+.drag-table th.sticky-col,
+.drag-table td.sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--surface);
+  box-shadow: 2px 0 6px rgba(15, 23, 42, 0.08);
+  min-width: 3.25rem;
+}
+
+.drag-table th.sticky-col {
+  z-index: 4;
+  background: var(--surface-2);
+}
+
+[data-theme='dark'] .drag-table th.sticky-col,
+[data-theme='dark'] .drag-table td.sticky-col {
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- CAR List Workflow Status Badges ---------- */
+.car-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.car-status-initial {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.car-status-list {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.car-status-categorize {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.car-status-calculate {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.car-status-select {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.car-status-analyze {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+[data-theme='dark'] .car-status-initial {
+  background: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+[data-theme='dark'] .car-status-list {
+  background: rgba(14, 165, 233, 0.22);
+  color: #7dd3fc;
+}
+
+[data-theme='dark'] .car-status-categorize {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+
+[data-theme='dark'] .car-status-calculate {
+  background: rgba(20, 184, 166, 0.22);
+  color: #5eead4;
+}
+
+[data-theme='dark'] .car-status-select {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+
+[data-theme='dark'] .car-status-analyze {
+  background: rgba(139, 92, 246, 0.24);
+  color: #c4b5fd;
+}
+
+.car-db-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* ---------- Auto-Save Status Indicator ---------- */
+.autosave-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.autosave-saving {
+  background: var(--info-bg);
+  color: var(--info);
+  border-color: var(--border);
+}
+
+.autosave-saved {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #bbf7d0;
+}
+
+.autosave-error {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fecaca;
+  cursor: pointer;
+}
+
+.autosave-error:hover {
+  filter: brightness(0.95);
+}
+
+[data-theme='dark'] .autosave-saved {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+[data-theme='dark'] .autosave-error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
 }

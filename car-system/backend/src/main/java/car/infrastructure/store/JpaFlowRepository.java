@@ -137,7 +137,8 @@ public class JpaFlowRepository implements FlowRepository {
                 "select e from JpaFlowProblem e where e.id.flowId = :id order by e.position",
                 JpaFlowEntities.FlowProblem.class, flowId);
         List<FlowProblem> problems = problemRows.stream().map(row -> new FlowProblem(row.id.key, row.name,
-                row.category, row.projectCode, row.projectId, row.description, row.frequency, row.weight)).toList();
+                row.category, row.projectCode, row.projectId, row.description, row.frequency, row.weight,
+                row.metricValue, row.sourceFileName, row.sourceSheetName)).toList();
         List<String> columns = select(
                 "select e from JpaFlowProblemColumn e where e.id.flowId = :id order by e.position",
                 JpaFlowEntities.FlowProblemColumn.class, flowId).stream().map(row -> row.id.key).toList();
@@ -272,6 +273,9 @@ public class JpaFlowRepository implements FlowRepository {
             row.description = problem.description();
             row.frequency = problem.frequency();
             row.weight = problem.weight();
+            row.metricValue = problem.metricValue();
+            row.sourceFileName = problem.sourceFileName();
+            row.sourceSheetName = problem.sourceSheetName();
             entityManager.persist(row);
         }
         for (int i = 0; i < flow.columnOrder().size(); i++) {

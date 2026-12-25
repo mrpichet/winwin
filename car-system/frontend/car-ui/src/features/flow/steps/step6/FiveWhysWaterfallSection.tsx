@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { reorderList } from '../../../../lib/listUtils';
 import type { FiveWhysState, FiveWhysStepItem } from './step6Storage';
 
 export interface FiveWhysWaterfallSectionProps {
@@ -28,6 +29,8 @@ export function FiveWhysWaterfallSection({
   onChange,
 }: FiveWhysWaterfallSectionProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [dragStep, setDragStep] = useState<{ groupId: string; index: number } | null>(null);
+  const [overStep, setOverStep] = useState<{ groupId: string; index: number } | null>(null);
 
   const entries: SingleWaterfallEntry[] =
     categories && categories.length > 0 && state.byGroup
@@ -155,15 +158,63 @@ export function FiveWhysWaterfallSection({
                     {entry.steps.map((step, index) => (
                       <li
                         key={step.id}
-                        className="five-whys-row"
+                        draggable={canEdit}
+                        className={`five-whys-row${overStep?.groupId === entry.groupId && overStep.index === index && dragStep?.index !== index ? ' row-drop-target' : ''}`}
                         style={{ marginLeft: `${String(Math.min(index, 8) * 1.75)}rem` }}
                         data-testid={
                           isFirst
                             ? `five-whys-step-${String(index + 1)}`
                             : `five-whys-step-${entry.groupId}-${String(index + 1)}`
                         }
+                        onDragStart={(e) => {
+                          if (!canEdit) return;
+                          setDragStep({ groupId: entry.groupId, index });
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', String(index));
+                        }}
+                        onDragOver={(e) => {
+                          if (!canEdit || dragStep?.groupId !== entry.groupId) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          setOverStep({ groupId: entry.groupId, index });
+                        }}
+                        onDragLeave={() => {
+                          setOverStep((prev) =>
+                            prev?.groupId === entry.groupId && prev.index === index ? null : prev,
+                          );
+                        }}
+                        onDrop={(e) => {
+                          if (!canEdit || dragStep?.groupId !== entry.groupId) return;
+                          e.preventDefault();
+                          const from = dragStep.index;
+                          if (from !== index) {
+                            updateEntry(entry.groupId, (prev) => ({
+                              ...prev,
+                              steps: reorderList(prev.steps, from, index),
+                            }));
+                          }
+                          setDragStep(null);
+                          setOverStep(null);
+                        }}
+                        onDragEnd={() => {
+                          setDragStep(null);
+                          setOverStep(null);
+                        }}
                       >
                         <div className="five-whys-chevron-badge" aria-hidden="true">
+                          {canEdit && (
+                            <span
+                              className="row-drag-handle"
+                              title="ลากเพื่อสลับลำดับขั้น"
+                              data-testid={
+                                isFirst
+                                  ? `five-whys-drag-${String(index + 1)}`
+                                  : `five-whys-drag-${entry.groupId}-${String(index + 1)}`
+                              }
+                            >
+                              ⋮⋮
+                            </span>
+                          )}
                           <span className="five-whys-step-num">{index + 1}</span>
                           <span className="five-whys-step-label">Why?</span>
                         </div>

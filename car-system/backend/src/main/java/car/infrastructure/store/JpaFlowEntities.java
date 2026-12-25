@@ -114,6 +114,8 @@ public final class JpaFlowEntities {
         public String problemType;
         @Column(name = "process_code", length = 50)
         public String processCode;
+        @Column(name = "product", length = 100)
+        public String product;
         @Column(name = "period_from")
         public LocalDate periodFrom;
         @Column(name = "period_to")
@@ -134,6 +136,10 @@ public final class JpaFlowEntities {
         public String carTopic;
         @Column(name = "issue_id", length = 100)
         public String issueId;
+        @Column(name = "approved_by", length = 150)
+        public String approvedBy;
+        @Column(name = "approved_date")
+        public LocalDate approvedDate;
         @Column(name = "car_meeting_date")
         public LocalDate carMeetingDate;
         @Column(name = "meeting_attendees")
@@ -189,6 +195,12 @@ public final class JpaFlowEntities {
         public int frequency;
         @Column(name = "weight", nullable = false, precision = 38, scale = 18)
         public BigDecimal weight;
+        @Column(name = "metric_value", precision = 18, scale = 3)
+        public BigDecimal metricValue;
+        @Column(name = "source_file_name", length = 255)
+        public String sourceFileName;
+        @Column(name = "source_sheet_name", length = 150)
+        public String sourceSheetName;
 
         protected FlowProblem() {
         }

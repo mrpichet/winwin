@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { reorderList } from '../../../../lib/listUtils';
 import { ActionProposalLinks } from '../../components/ActionProposalLinks';
 import { nextActionProposalId, rpnRiskClass } from '../../fmeaUtils';
 import type { FmeaTableRow } from './step6Storage';
@@ -22,7 +24,7 @@ function parseNullableScale(raw: string): number | null {
 
 /**
  * ตาราง FMEA แบบ 3-Row Nested Grouped Headers:
- * - Failure (5 cols)
+ * - Failure (6 cols: No., Process Step, Process Activity, Potential Failure Mode, Effect, Severity)
  * - Root Cause (4 cols)
  * - Preventive & Mitigation (Preventive & Mitigation + Re-Calculate RPN [S, O, E] + RPN (S × O × E))
  */
@@ -34,6 +36,14 @@ export function FmeaGroupedTableSection({
   showPreventiveMitigation,
   onChange,
 }: FmeaGroupedTableSectionProps) {
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [overIdx, setOverIdx] = useState<number | null>(null);
+
+  const reorderRows = (from: number, to: number) => {
+    if (from === to) return;
+    onChange(reorderList(rows, from, to));
+  };
+
   const patchRow = (index: number, patch: Partial<FmeaTableRow>) => {
     onChange(rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   };
@@ -80,7 +90,7 @@ export function FmeaGroupedTableSection({
         <thead>
           {/* Row 1: Top-Level Group Headers */}
           <tr className="fmea-group-header-row">
-            <th scope="colgroup" colSpan={5} className="fmea-head-failure">
+            <th scope="colgroup" colSpan={6} className="fmea-head-failure">
               Failure
             </th>
             <th scope="colgroup" colSpan={showPreventiveMitigation || !canEdit ? 4 : 5} className="fmea-head-root-cause">
@@ -102,13 +112,14 @@ export function FmeaGroupedTableSection({
           <tr className="fmea-sub-header-row">
             <th scope="col" rowSpan={headerSpan} className="num fmea-col-no">No.</th>
             <th scope="col" rowSpan={headerSpan}>Process Step or Product Function</th>
+            <th scope="col" rowSpan={headerSpan}>Process Activity</th>
             <th scope="col" rowSpan={headerSpan}>Potential Failure Mode (Failed Output or Service)</th>
             <th scope="col" rowSpan={headerSpan}>Effect of Potential Failure (Impact if it Occurs)</th>
             <th scope="col" rowSpan={headerSpan} className="num">Severity</th>
             <th scope="col" rowSpan={headerSpan}>Root Cause(s)</th>
             <th scope="col" rowSpan={headerSpan} className="num">Occurrence</th>
             <th scope="col" rowSpan={headerSpan} className="num">Escaping Detection</th>
-            <th scope="col" rowSpan={headerSpan} className="num">RPN (S × O × D)</th>
+            <th scope="col" rowSpan={headerSpan} className="num">RPN (S × O × E)</th>
             {showPreventiveMitigation && (
               <>
                 <th scope="col" rowSpan={2}>Preventive &amp; Mitigation</th>
@@ -147,9 +158,53 @@ export function FmeaGroupedTableSection({
             const recalcRiskLevel = recalcRpn !== null ? rpnRiskClass(recalcRpn) : null;
 
             return (
-              <tr key={row.id} data-testid={`fmea-grouped-row-${String(idx)}`}>
+              <tr
+                key={row.id}
+                draggable={canEdit}
+                className={overIdx === idx && dragIdx !== idx ? 'row-drop-target' : undefined}
+                data-testid={`fmea-grouped-row-${String(idx)}`}
+                onDragStart={(e) => {
+                  if (!canEdit) return;
+                  setDragIdx(idx);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', String(idx));
+                }}
+                onDragOver={(e) => {
+                  if (!canEdit) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setOverIdx(idx);
+                }}
+                onDragLeave={() => {
+                  setOverIdx((prev) => (prev === idx ? null : prev));
+                }}
+                onDrop={(e) => {
+                  if (!canEdit) return;
+                  e.preventDefault();
+                  const from = dragIdx ?? Number(e.dataTransfer.getData('text/plain'));
+                  if (Number.isInteger(from)) reorderRows(from, idx);
+                  setDragIdx(null);
+                  setOverIdx(null);
+                }}
+                onDragEnd={() => {
+                  setDragIdx(null);
+                  setOverIdx(null);
+                }}
+              >
                 <td className="num">
-                  <strong>{idx + 1}</strong>
+                  <span className="row-no-with-handle">
+                    {canEdit && (
+                      <span
+                        className="row-drag-handle"
+                        title="ลากเพื่อสลับลำดับแถว"
+                        aria-hidden="true"
+                        data-testid={`fmea-drag-${String(idx)}`}
+                      >
+                        ⋮⋮
+                      </span>
+                    )}
+                    <strong>{idx + 1}</strong>
+                  </span>
                 </td>
                 <td>
                   <textarea
@@ -161,6 +216,19 @@ export function FmeaGroupedTableSection({
                     disabled={!canEdit}
                     onChange={(e) => {
                       patchRow(idx, { processStep: e.target.value });
+                    }}
+                  />
+                </td>
+                <td>
+                  <textarea
+                    rows={2}
+                    className="fmea-cell-textarea"
+                    aria-label={`Process Activity แถวที่ ${String(idx + 1)}`}
+                    data-testid={`fmea-activity-${String(idx)}`}
+                    value={row.processActivity ?? ''}
+                    disabled={!canEdit}
+                    onChange={(e) => {
+                      patchRow(idx, { processActivity: e.target.value });
                     }}
                   />
                 </td>

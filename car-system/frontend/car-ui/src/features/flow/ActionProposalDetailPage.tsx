@@ -127,7 +127,7 @@ function ActionProposalEditor({
     <div className="page" data-testid="ap-detail-page">
       <nav className="breadcrumb" aria-label="เส้นทาง">
         <Link to={`/flows/${encodeURIComponent(flowId)}?step=6`}>
-          {flowCode} · ขั้นที่ 6 วิเคราะห์สาเหตุราก
+          {flowCode} · วิเคราะห์สาเหตุราก
         </Link>{' '}
         / {apId}
       </nav>

@@ -34,7 +34,7 @@ export function ScoreParetoChart({ pareto, title = 'Pareto ของหมวด
       height={H}
       tooltip={tip}
       legend={[
-        { label: 'Vital few (สะสมถึง 80%)', className: 'series-1' },
+        { label: `Vital few (สะสมถึง ${String(pareto.threshold)}%)`, className: 'series-1' },
         { label: 'Trivial many', className: 'series-muted' },
         { label: 'ร้อยละสะสม (Cum. %)', className: 'series-2', shape: 'line' },
         { label: `เกณฑ์ ${String(pareto.threshold)}%`, className: 'series-threshold', shape: 'line' },

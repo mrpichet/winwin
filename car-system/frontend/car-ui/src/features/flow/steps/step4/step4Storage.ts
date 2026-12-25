@@ -18,6 +18,7 @@ export interface FmeaScoreEntry {
   severity: number | null;
   occurrence: number | null;
   detection: number | null;
+  processActivity?: string;
 }
 
 export type FmeaScoresMap = Record<string, FmeaScoreEntry>;
@@ -59,6 +60,7 @@ export function loadFmeaScores(flowId: string): FmeaScoresMap {
         severity: clampScale(record.severity),
         occurrence: clampScale(record.occurrence),
         detection: clampScale(record.detection),
+        processActivity: typeof record.processActivity === 'string' ? record.processActivity : '',
       };
     }
   }
@@ -84,6 +86,50 @@ export function loadPickAssignments(flowId: string): PickAssignmentsMap {
 
 export function savePickAssignments(flowId: string, assignments: PickAssignmentsMap): void {
   writeStorageJson(`${FLOW_STORAGE_KEYS.step4Pick}${flowId}`, assignments);
+  emitWorkspaceChanged(flowId);
+}
+
+export const DEFAULT_PARETO_THRESHOLD = 80;
+
+export function loadParetoThreshold(flowId: string): number {
+  const raw = readStorageString(`${FLOW_STORAGE_KEYS.step4ParetoThreshold}${flowId}`);
+  if (!raw) return DEFAULT_PARETO_THRESHOLD;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 99 ? n : DEFAULT_PARETO_THRESHOLD;
+}
+
+export function saveParetoThreshold(flowId: string, threshold: number): void {
+  const clamped = Math.max(1, Math.min(99, Math.round(threshold)));
+  writeStorageString(`${FLOW_STORAGE_KEYS.step4ParetoThreshold}${flowId}`, String(clamped));
+  emitWorkspaceChanged(flowId);
+}
+
+export interface HistogramBinSettings {
+  binWidth: number | null;
+  binMin: number | null;
+  binMax: number | null;
+}
+
+function parseFiniteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function loadHistogramSettings(flowId: string): HistogramBinSettings {
+  const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.step4Histogram}${flowId}`);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { binWidth: null, binMin: null, binMax: null };
+  }
+  const rec = parsed as Record<string, unknown>;
+  const binWidth = parseFiniteOrNull(rec.binWidth);
+  return {
+    binWidth: binWidth !== null && binWidth > 0 ? binWidth : null,
+    binMin: parseFiniteOrNull(rec.binMin),
+    binMax: parseFiniteOrNull(rec.binMax),
+  };
+}
+
+export function saveHistogramSettings(flowId: string, settings: HistogramBinSettings): void {
+  writeStorageJson(`${FLOW_STORAGE_KEYS.step4Histogram}${flowId}`, settings);
   emitWorkspaceChanged(flowId);
 }
 

@@ -5,14 +5,14 @@ import { FlowStepper } from './FlowStepper';
 
 describe('FlowStepper / WorkflowStepper (3 Phase Boxes)', () => {
   it('แสดงเฉพาะ 3 กล่องหลักแนวนอน ไม่มีปุ่มขั้นย่อย 1–9 และไม่มีป้าย Steps X–Y', () => {
-    render(<FlowStepper steps={FLOW_STEPS} current={5} completed={4} onSelect={vi.fn()} />);
+    render(<FlowStepper steps={FLOW_STEPS} current={6} completed={5} onSelect={vi.fn()} />);
 
     const box1 = screen.getByTestId<HTMLButtonElement>('phase-select-problem');
     const box2 = screen.getByTestId<HTMLButtonElement>('phase-select-root-cause');
     const box3 = screen.getByTestId<HTMLButtonElement>('phase-select-solution');
 
-    expect(box1.textContent).toContain('Select Problem');
-    expect(box2.textContent).toContain('Select Root Cause');
+    expect(box1.textContent).toContain('Select Problems');
+    expect(box2.textContent).toContain('Analyze Root Cause & Propose Action Proposals');
     expect(box3.textContent).toContain('Select Solution');
 
     expect(box1.getAttribute('data-state')).toBe('done');
@@ -20,9 +20,9 @@ describe('FlowStepper / WorkflowStepper (3 Phase Boxes)', () => {
     expect(box3.getAttribute('data-state')).toBe('pending');
     expect(box2.getAttribute('aria-current')).toBe('step');
 
-    // แสดง progress ของระบบ 8 ขั้น (4 / 2 / 2)
-    expect(box1.textContent).toContain('4/4');
-    expect(box2.textContent).toContain('0/2');
+    // แสดง progress ของระบบ 8 ขั้น (5 / 1 / 2 — ขั้น 1.4 อยู่ใน Select Problems)
+    expect(box1.textContent).toContain('5/5');
+    expect(box2.textContent).toContain('0/1');
     expect(box3.textContent).toContain('0/2');
 
     // ต้องไม่มีปุ่มขั้นย่อยหรือป้ายช่วง Steps

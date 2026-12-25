@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlowDetail } from '../../../api/flowTypes';
@@ -73,7 +73,7 @@ beforeEach(() => {
 });
 
 describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
-  it('Step 4: ปุ่มคำนวณอยู่มุมขวาบนข้างเปลี่ยนเทคนิค และบังคับเลือกผลลัพธ์ 1 เทคนิคก่อนไปขั้นที่ 5', () => {
+  it('Step 4: ปุ่มคำนวณอยู่มุมขวาบนข้างเปลี่ยนเทคนิค และบังคับเลือกผลลัพธ์ 1 เทคนิคก่อนไปขั้นที่ 5', async () => {
     const onNext = vi.fn();
     render(
       <ToastProvider>
@@ -92,16 +92,47 @@ describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
     expect(topActions.contains(screen.getByTestId('change-techniques'))).toBe(true);
     expect(topActions.contains(screen.getByTestId('step4-calculate'))).toBe(true);
 
-    // กดไปขั้นถัดไปโดยยังไม่เลือกเทคนิคหลัก → ต้องบล็อกและขึ้น error
-    fireEvent.click(screen.getByTestId('step-next'));
-    expect(onNext).not.toHaveBeenCalled();
-    expect(screen.getByTestId('primary-technique-error')).toBeDefined();
+    // FMEA ไม่มีตัวเลือก primary (เปิดใช้งานอัตโนมัติ) ส่วนเทคนิคเสริมสามารถเลือก/ยกเลิกได้โดยไม่ขึ้น error บล็อก
+    expect(screen.queryByTestId('choose-primary-FMEA')).toBeNull();
+    expect(screen.getByTestId('fmea-auto-bar')).toBeDefined();
+    expect(screen.queryByTestId('primary-technique-error')).toBeNull();
 
-    // เลือก Pareto เป็นผลลัพธ์หลัก → ผ่านและไปขั้นที่ 5 ได้
+    // ตรวจสอบ CAR Information ใน Step 4: แสดง Approved Date / Approved By / CAR Detail, ซ่อน Meeting/Effort/Team Member, และย่อ/ขยายได้
+    expect(screen.getByTestId('car-info-approved-date')).toBeDefined();
+    expect(screen.getByLabelText('CAR Detail')).toBeDefined();
+    expect(screen.queryByTestId('car-info-date')).toBeNull();
+    expect(screen.queryByTestId('car-info-attendees')).toBeNull();
+    expect(screen.queryByTestId('car-info-duration')).toBeNull();
+    expect(screen.queryByTestId('car-info-effort')).toBeNull();
+    expect(screen.queryByTestId('car-member-list')).toBeNull();
+
+    // กรอก Approved by & Approved Date แล้วทดสอบย่อ/ขยาย (ค่าต้องคงอยู่)
+    fireEvent.change(screen.getByTestId('car-info-approved-by'), { target: { value: 'สมชาย ผู้อนุมัติ' } });
+    fireEvent.change(screen.getByTestId('car-info-approved-date'), { target: { value: '2026-12-24' } });
+    fireEvent.click(screen.getByTestId('car-info-toggle'));
+    expect(screen.queryByTestId('car-info-body')).toBeNull();
+    expect(screen.getByTestId('car-info-summary').textContent).toContain('สมชาย ผู้อนุมัติ');
+    expect(screen.getByTestId('car-info-summary').textContent).toContain('2026-12-24');
+    fireEvent.click(screen.getByTestId('car-info-toggle'));
+    expect(screen.getByTestId<HTMLInputElement>('car-info-approved-by').value).toBe('สมชาย ผู้อนุมัติ');
+    expect(screen.getByTestId<HTMLInputElement>('car-info-approved-date').value).toBe('2026-12-24');
+
+    // เลือก Pareto เป็นผลลัพธ์หลัก แต่ยังไม่กรอก S/E ใน FMEA → ต้องถูกบล็อกและแสดงข้อความแจ้งเตือน
     fireEvent.click(screen.getByTestId('choose-primary-PARETO'));
     expect(screen.getByTestId('technique-selectable-PARETO').getAttribute('data-selected')).toBe('true');
     fireEvent.click(screen.getByTestId('step-next'));
-    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('fmea-soe-error').textContent).toContain('S, O, E');
+    expect(onNext).not.toHaveBeenCalled();
+
+    // กรอก S และ E ให้ครบทุกหมวด (O ถูกคำนวณอัตโนมัติแล้ว) → ผ่านและไปขั้นต่อไปได้
+    for (const id of ['g1', 'g2', 'g3']) {
+      fireEvent.change(screen.getByTestId(`fmea-s-${id}`), { target: { value: '7' } });
+      fireEvent.change(screen.getByTestId(`fmea-d-${id}`), { target: { value: '5' } });
+    }
+    fireEvent.click(screen.getByTestId('step-next'));
+    await waitFor(() => {
+      expect(onNext).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('Step 5: ไม่มีปุ่มขึ้น/ลง, รองรับ Drag & Drop และมีปุ่มถังขยะสีแดงสำหรับลบและจัดลำดับใหม่', () => {
@@ -123,6 +154,8 @@ describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
   });
 
   it('Step 6: แสดง Fishbone แยกตามหมวดที่เลือกในขั้น 5, 5 Whys แบบขั้นบันได และ FMEA Grouped Table พร้อม AP Link', () => {
+    // ระบุว่าขั้นที่ 4 เลือกเฉพาะ PARETO (ไม่ได้เลือก FMEA) เพื่อทดสอบการซ่อน Preventive & Mitigation ในขั้นที่ 6
+    saveSelectedTechniques('flow-8step', ['PARETO']);
     render(
       <MemoryRouter>
         <ToastProvider>
@@ -133,7 +166,12 @@ describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
 
     const fishbone = screen.getByTestId<HTMLInputElement>('rc-method-FISHBONE');
     const fiveWhys = screen.getByTestId<HTMLInputElement>('rc-method-FIVE_WHYS');
-    const fmea = screen.getByTestId<HTMLInputElement>('rc-method-FMEA');
+
+    // FMEA ถูกเปิดใช้งานให้อัตโนมัติ (ไม่มี checkbox ให้ติ๊ก และแสดงแท็บ FMEA ทันที)
+    expect(screen.queryByTestId('rc-method-FMEA')).toBeNull();
+    expect(screen.getByTestId('rc-mandatory-fmea').textContent).toContain('FMEA (ระบบเลือกให้อัตโนมัติ)');
+    expect(screen.getByTestId('rc-tab-FMEA')).toBeDefined();
+    expect(screen.getByTestId('rc-output-FMEA')).toBeDefined();
 
     // CAR Information & CAR Team Member แสดงเหนือแท็บผลวิเคราะห์, ดึงชื่อโครงการอัตโนมัติ, คำนวณ Man-days และเพิ่มสมาชิกได้
     expect(screen.getByTestId('car-info-section')).toBeDefined();
@@ -147,8 +185,10 @@ describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
     fireEvent.click(screen.getByTestId('car-member-add'));
     expect(screen.getByTestId('car-member-row-1')).toBeDefined();
 
-    // Fishbone แสดง 1 แผนผัง SVG ต่อ 1 หมวดปัญหาที่เลือกในขั้นที่ 5 (g1, g2, g3 = 3 แผนผัง)
+    // เลือก Fishbone เพิ่มเติม และสลับไปแท็บ Fishbone → แสดง 1 แผนผัง SVG ต่อ 1 หมวดปัญหา (g1, g2, g3 = 3 แผนผัง)
+    fireEvent.click(fishbone);
     expect(fishbone.checked).toBe(true);
+    fireEvent.click(screen.getByTestId('rc-tab-FISHBONE'));
     expect(screen.getByTestId('fishbone-svg-g1')).toBeDefined();
     expect(screen.getByTestId('fishbone-svg-g2')).toBeDefined();
     expect(screen.getByTestId('fishbone-svg-g3')).toBeDefined();
@@ -188,13 +228,12 @@ describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
     fireEvent.click(screen.getByTestId('fishbone-summary-add'));
     expect(screen.getByTestId('fishbone-summary-row-3')).toBeDefined();
 
-    // เปิด 5 Whys และ FMEA พร้อมกัน → แสดงเป็น Tabs (แสดงทีละ 1 แท็บที่เลือก)
+    // เปิด 5 Whys เพิ่มเติม → แสดงครบ 3 แท็บ (FMEA, Fishbone, 5 Whys)
     fireEvent.click(fiveWhys);
-    fireEvent.click(fmea);
     expect(screen.getByTestId('rc-output-tabs')).toBeDefined();
+    expect(screen.getByTestId('rc-tab-FMEA')).toBeDefined();
     expect(screen.getByTestId('rc-tab-FISHBONE')).toBeDefined();
     expect(screen.getByTestId('rc-tab-FIVE_WHYS')).toBeDefined();
-    expect(screen.getByTestId('rc-tab-FMEA')).toBeDefined();
 
     // สลับไปแท็บ 5 Whys → แสดง 5 Whys + ตารางสรุปข้อมูลพร้อมคอลัมน์ Action Proposal (รันเลขต่อจาก Fishbone เป็น AP#02 ไม่ซ้ำ)
     fireEvent.click(screen.getByTestId('rc-tab-FIVE_WHYS'));
@@ -209,33 +248,29 @@ describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
     fireEvent.click(screen.getByTestId('five-whys-add-next'));
     expect(screen.getByTestId('five-whys-step-6')).toBeDefined();
 
-    // สลับไปแท็บ FMEA (กรณีไม่ได้เลือก FMEA ในขั้นที่ 4) → ซ่อนกลุ่ม Preventive & Mitigation และ Re-Calculate RPN
+    // สลับไปแท็บ FMEA (FMEA ถูกเปิดใช้งานอัตโนมัติในขั้นที่ 4 เสมอ → แสดงกลุ่ม Preventive & Mitigation และ Re-Calculate RPN)
     fireEvent.click(screen.getByTestId('rc-tab-FMEA'));
     fireEvent.click(screen.getByTestId('rc-add-FMEA'));
     expect(screen.getByTestId('fmea-grouped-table')).toBeDefined();
-    expect(screen.queryByTestId('fmea-head-preventive')).toBeNull();
-    expect(screen.queryByTestId('fmea-recalc-rpn-0')).toBeNull();
+    expect(screen.getByTestId('fmea-head-preventive')).toBeDefined();
+    expect(screen.getByTestId('fmea-recalc-rpn-0')).toBeDefined();
     fireEvent.change(screen.getByTestId('fmea-sev-0'), { target: { value: '8' } });
     fireEvent.change(screen.getByTestId('fmea-occ-0'), { target: { value: '5' } });
     fireEvent.change(screen.getByTestId('fmea-det-0'), { target: { value: '4' } });
     expect(screen.getByTestId('fmea-grouped-rpn-0').textContent).toBe('160');
 
-    // ยกเลิกแท็บที่กำลังเปิด (FMEA) → สลับไปแท็บแรกที่เหลืออัตโนมัติ
-    fireEvent.click(fmea);
-    expect(screen.getByTestId('rc-output-FISHBONE')).toBeDefined();
-
-    // ยกเลิกทั้งหมด → ปุ่ม "ให้ระบบสร้างทั้งหมด" ถูกปิดใช้งาน
+    // ยกเลิก Fishbone และ 5 Whys → เหลือแท็บ FMEA อัตโนมัติ และปุ่ม "ให้ระบบสร้างทั้งหมด" ยังคงใช้งานได้
     fireEvent.click(fishbone);
     fireEvent.click(fiveWhys);
-    expect(screen.getByTestId<HTMLButtonElement>('rc-generate-all').disabled).toBe(true);
-    expect(screen.getByTestId('rc-no-methods')).toBeDefined();
+    expect(screen.getByTestId<HTMLButtonElement>('rc-generate-all').disabled).toBe(false);
+    expect(screen.getByTestId('rc-output-FMEA')).toBeDefined();
   });
 
   it('Step 6 FMEA: ซิงก์ค่า S, O, D แบบสองทางจากขั้นที่ 4 และแสดงป้ายแจ้งเตือนการเชื่อมข้อมูล', () => {
     const flow = makeFlow();
     saveSelectedTechniques(flow.id, ['FMEA']);
     saveFmeaScores(flow.id, {
-      g1: { severity: 9, occurrence: 7, detection: 4 },
+      g1: { severity: 9, occurrence: 7, detection: 4, processActivity: 'ทบทวนข้อกำหนดกับลูกค้า' },
     });
 
     render(
@@ -246,25 +281,28 @@ describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByTestId('rc-method-FMEA'));
-    fireEvent.click(screen.getByTestId('rc-tab-FMEA'));
+    // เปิดหน้า Step 6 มาแล้วสามารถดูแท็บ FMEA ได้ทันทีโดยไม่ต้องติ๊กเลือกกล่อง FMEA
+    expect(screen.getByTestId('rc-output-FMEA')).toBeDefined();
 
-    expect(screen.getByTestId('fmea-step4-sync-badge').textContent).toContain('เชื่อมข้อมูล S, O, D จากขั้นที่ 4');
+    expect(screen.getByTestId('fmea-step4-sync-badge').textContent).toContain('เชื่อมข้อมูล S, O, E จากขั้นที่ 4');
     expect(screen.getByTestId('fmea-head-preventive')).toBeDefined();
     // ไม่สร้าง AP# ให้อัตโนมัติ ต้องให้ผู้ใช้กด + Add AP เอง
     expect(screen.queryByTestId('fmea-ap-link-0-AP#01')).toBeNull();
     fireEvent.click(screen.getByTestId('fmea-add-ap-0'));
     const apLink = screen.getByTestId<HTMLAnchorElement>('fmea-ap-link-0-AP#01');
     expect(apLink.getAttribute('href')).toContain('/flows/flow-8step/action-proposals/AP%2301');
+    expect(screen.getByTestId<HTMLTextAreaElement>('fmea-activity-0').value).toBe('ทบทวนข้อกำหนดกับลูกค้า');
     expect(screen.getByTestId<HTMLSelectElement>('fmea-sev-0').value).toBe('9');
     expect(screen.getByTestId<HTMLSelectElement>('fmea-occ-0').value).toBe('7');
     expect(screen.getByTestId<HTMLSelectElement>('fmea-det-0').value).toBe('4');
     expect(screen.getByTestId('fmea-grouped-rpn-0').textContent).toBe('252');
 
-    // แก้ค่า Severity ในขั้นที่ 6 → ซิงก์กลับไปยังขั้นที่ 4 ทันที
+    // แก้ค่า Process Activity และ Severity ในขั้นที่ 6 → ซิงก์กลับไปยังขั้นที่ 4 ทันที
+    fireEvent.change(screen.getByTestId('fmea-activity-0'), { target: { value: 'ตรวจสอบ SRS ก่อนพัฒนา' } });
     fireEvent.change(screen.getByTestId('fmea-sev-0'), { target: { value: '6' } });
     expect(screen.getByTestId('fmea-grouped-rpn-0').textContent).toBe('168');
     expect(loadFmeaScores(flow.id).g1?.severity).toBe(6);
+    expect(loadFmeaScores(flow.id).g1?.processActivity).toBe('ตรวจสอบ SRS ก่อนพัฒนา');
 
     // Re-Calculate RPN แยกจากค่าเริ่มต้น: ยังไม่ครบ 3 ค่า → แสดง —, เมื่อกรอกครบคำนวณ S × O × E อัตโนมัติ
     expect(screen.getByTestId('fmea-recalc-rpn-0').textContent).toBe('—');
@@ -276,60 +314,32 @@ describe('Step 4, 5, 6 workflow upgrades (8-step flow)', () => {
     expect(loadFmeaScores(flow.id).g1?.severity).toBe(6);
   });
 
-  it('Step 6 Validation: บล็อกการไปขั้นถัดไปเมื่อวิธีที่เลือกยังไม่ครบ แสดงจุดเตือนบนแท็บ สรุปปัญหา และสลับไปแท็บที่ยังไม่ครบอัตโนมัติ', () => {
+  it('Step 6 Validation & Drag-and-Drop: ผ่อนปรนให้บันทึกได้แม้กรอกไม่ครบ/ยังไม่สร้าง AP และมี drag handle สำหรับลากสลับแถว', () => {
     const flow = makeFlow();
     saveSelectedTechniques(flow.id, ['FMEA']);
     saveFmeaScores(flow.id, {
       g1: { severity: 8, occurrence: 5, detection: 4 },
     });
-    const onSaved = vi.fn();
 
     render(
       <MemoryRouter>
         <ToastProvider>
-          <Step6RootCause flow={flow} onSaved={onSaved} onNext={vi.fn()} onBack={vi.fn()} />
+          <Step6RootCause flow={flow} onSaved={vi.fn()} onNext={vi.fn()} onBack={vi.fn()} />
         </ToastProvider>
       </MemoryRouter>,
     );
 
-    // เลือก FMEA เพิ่มขณะยังอยู่บนแท็บ Fishbone → ทั้ง Fishbone (ยังว่าง Root Cause ในตารางสรุป) และ FMEA ยังไม่ครบ
-    fireEvent.click(screen.getByTestId('rc-method-FMEA'));
-    expect(screen.getByTestId('rc-output-FISHBONE')).toBeDefined();
-    expect(screen.getByTestId('rc-tab-warn-FISHBONE')).toBeDefined();
-    expect(screen.getByTestId('rc-tab-warn-FMEA')).toBeDefined();
-
-    // เพิ่มสาเหตุในแผนผัง Fishbone และกรอก Root Cause ในตารางสรุปให้ครบ → จุดเตือน Fishbone หายไป เหลือเฉพาะ FMEA ที่ยังไม่ครบ
-    fireEvent.click(screen.getByTestId('fishbone-add-g1-MAN'));
-    fireEvent.click(screen.getByTestId('fishbone-add-g2-MAN'));
-    fireEvent.click(screen.getByTestId('fishbone-add-g3-MAN'));
-    fireEvent.change(screen.getByTestId('fishbone-summary-cause-0'), { target: { value: 'ขาด Checklist ทบทวน' } });
-    fireEvent.change(screen.getByTestId('fishbone-summary-cause-1'), { target: { value: 'ไม่มี Test Automation' } });
-    fireEvent.change(screen.getByTestId('fishbone-summary-cause-2'), { target: { value: 'ตั้งค่า Deploy ด้วยมือ' } });
-    expect(screen.queryByTestId('rc-tab-warn-FISHBONE')).toBeNull();
-    expect(screen.getByTestId('rc-tab-warn-FMEA')).toBeDefined();
-
-    // กดบันทึกและไปขั้นถัดไปขณะอยู่บนแท็บ Fishbone → ต้องบล็อก, แสดงแบนเนอร์สรุป และสลับไปแท็บ FMEA อัตโนมัติ
-    fireEvent.click(screen.getByTestId('step-next'));
-    expect(onSaved).not.toHaveBeenCalled();
-    expect(screen.getByTestId('step6-validation-summary')).toBeDefined();
-    expect(screen.getByTestId('step6-validation-item-FMEA').textContent).toContain('Potential Failure Mode');
-    expect(screen.getByTestId('step6-validation-item-FMEA').textContent).toContain('Re-Calculate RPN');
+    // FMEA เปิดใช้งานอัตโนมัติตั้งแต่แรก และเลือก Fishbone เพิ่มได้โดยไม่มีจุดเตือนบล็อกการบันทึกแม้ยังกรอกไม่ครบหรือยังไม่สร้าง AP
     expect(screen.getByTestId('rc-output-FMEA')).toBeDefined();
+    expect(screen.getByTestId('fmea-drag-0')).toBeDefined();
+    expect(screen.queryByTestId('rc-tab-warn-FMEA')).toBeNull();
 
-    // ยังสามารถสลับแท็บกลับไป Fishbone ได้อิสระแม้ข้อมูลยังไม่ครบ
+    fireEvent.click(screen.getByTestId('rc-method-FISHBONE'));
     fireEvent.click(screen.getByTestId('rc-tab-FISHBONE'));
     expect(screen.getByTestId('rc-output-FISHBONE')).toBeDefined();
+    expect(screen.queryByTestId('rc-tab-warn-FISHBONE')).toBeNull();
 
-    // กลับไปแท็บ FMEA แล้วกรอกข้อมูลให้ครบ → จุดเตือนบนแท็บ FMEA และแบนเนอร์สรุปต้องหายไป
-    fireEvent.click(screen.getByTestId('rc-tab-FMEA'));
-    fireEvent.change(screen.getByTestId('fmea-mode-0'), { target: { value: 'ข้อกำหนดไม่ชัดเจน' } });
-    fireEvent.change(screen.getByTestId('fmea-cause-0'), { target: { value: 'ไม่มี Checklist ทบทวน' } });
-    fireEvent.click(screen.getByTestId('fmea-add-ap-0'));
-    fireEvent.change(screen.getByTestId('fmea-recalc-sev-0'), { target: { value: '4' } });
-    fireEvent.change(screen.getByTestId('fmea-recalc-occ-0'), { target: { value: '3' } });
-    fireEvent.change(screen.getByTestId('fmea-recalc-det-0'), { target: { value: '2' } });
-
-    expect(screen.queryByTestId('rc-tab-warn-FMEA')).toBeNull();
-    expect(screen.queryByTestId('step6-validation-summary')).toBeNull();
+    // Detail Summary มี drag handle สำหรับลากสลับแถว
+    expect(screen.getByTestId('fishbone-summary-drag-0')).toBeDefined();
   });
 });

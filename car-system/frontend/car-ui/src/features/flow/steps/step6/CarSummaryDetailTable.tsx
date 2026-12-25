@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { TrashIcon } from '../../../../components/TrashIcon';
+import { reorderList } from '../../../../lib/listUtils';
 import { ActionProposalLinks } from '../../components/ActionProposalLinks';
 import { nextActionProposalId } from '../../fmeaUtils';
 import type {
@@ -38,6 +41,14 @@ export function CarSummaryDetailTable({
   canEdit,
   onChange,
 }: CarSummaryDetailTableProps) {
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [overIdx, setOverIdx] = useState<number | null>(null);
+
+  const reorderRows = (from: number, to: number) => {
+    if (from === to) return;
+    onChange(reorderList(rows, from, to));
+  };
+
   const patchRow = (index: number, patch: Partial<CarSummaryDetailRow>) => {
     onChange(rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   };
@@ -142,9 +153,53 @@ export function CarSummaryDetailTable({
               rows.map((row, idx) => {
                 const aps = row.actionProposals ?? [];
                 return (
-                  <tr key={row.id} data-testid={`${testIdPrefix}-summary-row-${String(idx)}`}>
+                  <tr
+                    key={row.id}
+                    draggable={canEdit}
+                    className={overIdx === idx && dragIdx !== idx ? 'row-drop-target' : undefined}
+                    data-testid={`${testIdPrefix}-summary-row-${String(idx)}`}
+                    onDragStart={(e) => {
+                      if (!canEdit) return;
+                      setDragIdx(idx);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', String(idx));
+                    }}
+                    onDragOver={(e) => {
+                      if (!canEdit) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      setOverIdx(idx);
+                    }}
+                    onDragLeave={() => {
+                      setOverIdx((prev) => (prev === idx ? null : prev));
+                    }}
+                    onDrop={(e) => {
+                      if (!canEdit) return;
+                      e.preventDefault();
+                      const from = dragIdx ?? Number(e.dataTransfer.getData('text/plain'));
+                      if (Number.isInteger(from)) reorderRows(from, idx);
+                      setDragIdx(null);
+                      setOverIdx(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragIdx(null);
+                      setOverIdx(null);
+                    }}
+                  >
                     <td className="num">
-                      <strong>{idx + 1}</strong>
+                      <span className="row-no-with-handle">
+                        {canEdit && (
+                          <span
+                            className="row-drag-handle"
+                            title="ลากเพื่อสลับลำดับแถว"
+                            aria-hidden="true"
+                            data-testid={`${testIdPrefix}-summary-drag-${String(idx)}`}
+                          >
+                            ⋮⋮
+                          </span>
+                        )}
+                        <strong>{idx + 1}</strong>
+                      </span>
                     </td>
                     <td>
                       <input
@@ -288,19 +343,7 @@ export function CarSummaryDetailTable({
                             removeRow(idx);
                           }}
                         >
-                          <svg
-                            aria-hidden="true"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M3 6h18" />
-                            <path d="M8 6V4h8v2m3 0-1 14H6L5 6" />
-                            <path d="M10 11v5m4-5v5" />
-                          </svg>
+                          <TrashIcon />
                         </button>
                       </td>
                     )}

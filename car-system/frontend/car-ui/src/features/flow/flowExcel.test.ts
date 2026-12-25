@@ -200,7 +200,7 @@ describe('CAR Flow workbook export (Steps 1–6 + Separate Step 6 Methods + Acti
     // ตรวจว่า Step 4 รวม Pareto + FMEA + Pick Chart อยู่ในชีตเดียวกัน
     const step4 = workbook.sheets.find((s) => s.name === 'Step 4 Calculation & Analysis');
     expect(step4?.rows.some((r) => r[0] === 'FMEA (Step 4)')).toBe(true);
-    expect(step4?.rows.some((r) => r[0] === 'Pick Chart (Step 4)')).toBe(true);
+    expect(step4?.rows.some((r) => r[0] === 'PICK chart (Step 4)')).toBe(true);
 
     // ตรวจว่า AP#01 มีรายละเอียดครบ
     const ap1 = workbook.sheets.find((s) => s.name === 'AP#01');
@@ -217,7 +217,7 @@ describe('CAR Flow workbook export (Steps 1–6 + Separate Step 6 Methods + Acti
 
     const parsed = await readXlsxFile(bytes);
     expect(parsed.map((sheet) => sheet.sheet)).toEqual(workbook.sheets.map((sheet) => sheet.name));
-    expect(parsed[1]?.data[5]).toEqual(['P-1', 'Broken seal', 'Packaging', 'Seal is open', 4, '2.5', 'PRJ-A']);
+    expect(parsed[1]?.data[5]).toEqual(['P-1', 'Broken seal', 'Packaging', 'Seal is open', 4, '2.5', null, 'PRJ-A']);
   });
 
   it('รองรับการส่งออกแม้ข้อมูลบางขั้นยังไม่ครบ และตั้งชื่อไฟล์ตามรหัสและชื่อ CAR', () => {

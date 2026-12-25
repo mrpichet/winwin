@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   createFlow,
   saveCalculation,
@@ -15,6 +15,7 @@ import { useAsync, useErrorText } from '../../../lib/hooks';
 import {
   DEFAULT_ANALYSIS_TECHNIQUES,
   loadSelectedTechniques,
+  normalizeSelectedTechniques,
   saveSelectedTechniques,
   type AnalysisTechnique,
 } from '../analysisTechniques';
@@ -22,7 +23,8 @@ import { ProjectMultiSelect } from '../components/ProjectMultiSelect';
 import { SingleProblemFields } from '../components/SingleProblemFields';
 import { TechniqueSelector } from '../components/TechniqueSelector';
 import { FLOW_CATEGORIES, type FlowCategory } from '../flowCategories';
-import { validateScope } from '../flowValidation';
+import { hasErrors, validateScope } from '../flowValidation';
+import { flushWorkspaceSync } from '../flowWorkspaceSync';
 import {
   defaultStep1Metadata,
   loadStep1Metadata,
@@ -34,6 +36,7 @@ import {
   type Step1Metadata,
 } from '../step1Metadata';
 import { listProjects, StepErrors, StepNav, useStepSave } from '../stepKit';
+import { useAutoSave } from '../useAutoSave';
 
 /**
  * ค่าเริ่มต้นของฟอร์มขั้นที่ 1 (ล็อกระดับ CAR อัตโนมัติตาม Database ที่เข้ามา).
@@ -69,6 +72,7 @@ export function Step1Scope({
   selectedTechniques: initialSelectedTechniques,
   onTechniquesSaved,
   onMetadataSaved,
+  onAutoSaved,
   onSaved,
 }: {
   flow: FlowDetail | null;
@@ -78,6 +82,7 @@ export function Step1Scope({
   selectedTechniques?: readonly AnalysisTechnique[];
   onTechniquesSaved?: (techniques: AnalysisTechnique[]) => void;
   onMetadataSaved?: (meta: Step1Metadata) => void;
+  onAutoSaved?: (flow: FlowDetail) => void;
   onSaved: (flow: FlowDetail, next: boolean) => void;
 }) {
   // Step 1: state ของฟอร์ม, metadata ขั้นที่ 1 และเทคนิคที่เลือก
@@ -94,26 +99,85 @@ export function Step1Scope({
     return defaultStep1Metadata(form.level);
   });
   const [selectedTechniques, setSelectedTechniques] = useState<AnalysisTechnique[]>(() => {
-    if (initialSelectedTechniques) return [...initialSelectedTechniques];
+    if (initialSelectedTechniques) return normalizeSelectedTechniques(initialSelectedTechniques);
     return flow ? loadSelectedTechniques(flow.id) : [...DEFAULT_ANALYSIS_TECHNIQUES];
   });
 
   const projects = useAsync((s) => listProjects(s), []);
   const loadError = useErrorText(projects.error);
   const { busy, errors, run } = useStepSave();
+  const versionRef = useRef(flow?.version ?? 0);
+  useEffect(() => {
+    if (flow) versionRef.current = flow.version;
+  }, [flow]);
 
   const isOrganization = form.level === 'ORGANIZATION';
   const isSingleProblem = !isOrganization && meta.problemType === 'SINGLE_PROBLEM';
   const periodInvalid = Boolean(meta.periodFrom && meta.periodTo && meta.periodTo < meta.periodFrom);
   const periodToError = periodInvalid ? 'Date to ต้องไม่ก่อน Date from' : errors.periodTo;
 
-  const set = (patch: Partial<ScopeInput>) => {
-    setForm((f) => ({ ...f, ...patch }));
+  const autoSave = useAutoSave<{
+    form: ScopeInput;
+    meta: Step1Metadata;
+    techniques: AnalysisTechnique[];
+  }>({
+    enabled: Boolean(flow && canEdit),
+    debounceMs: 650,
+    onSave: async (payload) => {
+      if (!flow) return;
+      const hasFullPeriod = Boolean(payload.meta.periodFrom && payload.meta.periodTo);
+      const useDateRangeAllProjects =
+        payload.form.level === 'ORGANIZATION' && payload.form.projectCodes.length === 0 && hasFullPeriod;
+      const body: ScopeInput = {
+        ...payload.form,
+        title: payload.form.title.trim(),
+        mode: useDateRangeAllProjects ? 'DATE_RANGE' : 'PROJECTS',
+        projectCodes: useDateRangeAllProjects ? [] : payload.form.projectCodes,
+        from: hasFullPeriod ? payload.meta.periodFrom : null,
+        to: hasFullPeriod ? payload.meta.periodTo : null,
+        technique: 'PARETO',
+      };
+      const normalizedTechs = normalizeSelectedTechniques(payload.techniques);
+      saveSelectedTechniques(flow.id, normalizedTechs);
+      onTechniquesSaved?.(normalizedTechs);
+      saveStep1Metadata(flow.id, { ...payload.meta, selectedProjects: body.projectCodes });
+      onMetadataSaved?.({ ...payload.meta, selectedProjects: body.projectCodes });
+      if (hasErrors(validateScope(body, normalizedTechs, payload.meta.process, { from: payload.meta.periodFrom, to: payload.meta.periodTo }))) {
+        return;
+      }
+      const saved = await saveScope(flow.id, versionRef.current, body);
+      versionRef.current = saved.version;
+      onAutoSaved?.(saved);
+    },
+  });
+
+  const set = (patch: Partial<ScopeInput>, immediate = false) => {
+    setForm((f) => {
+      const next = { ...f, ...patch };
+      if (immediate) autoSave.saveNow({ form: next, meta, techniques: selectedTechniques });
+      else autoSave.scheduleDebounced({ form: next, meta, techniques: selectedTechniques });
+      return next;
+    });
+  };
+
+  const updateMeta = (patch: Partial<Step1Metadata>, immediate = false) => {
+    setMeta((prev) => {
+      const next = { ...prev, ...patch };
+      if (immediate) autoSave.saveNow({ form, meta: next, techniques: selectedTechniques });
+      else autoSave.scheduleDebounced({ form, meta: next, techniques: selectedTechniques });
+      return next;
+    });
+  };
+
+  const updateTechniques = (next: AnalysisTechnique[]) => {
+    const normalized = normalizeSelectedTechniques(next);
+    setSelectedTechniques(normalized);
+    autoSave.saveNow({ form, meta, techniques: normalized });
   };
 
   const selectProblemType = (nextType: ProblemType) => {
     if (isOrganization) return;
-    setMeta((prev) => ({ ...prev, problemType: nextType }));
+    updateMeta({ problemType: nextType }, true);
   };
 
   // Step 2: บันทึก (ตรวจข้อมูล, บันทึก backend และซิงก์ metadata + selectedTechniques)
@@ -137,8 +201,9 @@ export function Step1Scope({
       { from: meta.periodFrom, to: meta.periodTo },
     );
 
+    await autoSave.flush();
     const saved = await run(validationErrors, async () => {
-      let current = flow ? await saveScope(flow.id, flow.version, body) : await createFlow(body);
+      let current = flow ? await saveScope(flow.id, versionRef.current, body) : await createFlow(body);
 
       if (isSingleProblem) {
         const problemName = (meta.singleProblemName ?? '').trim() || body.title;
@@ -189,11 +254,13 @@ export function Step1Scope({
         singleProblemFrequency: meta.singleProblemFrequency ?? '1',
       };
       if (!isSingleProblem) {
-        saveSelectedTechniques(saved.id, selectedTechniques);
-        onTechniquesSaved?.(selectedTechniques);
+        const normalizedTechniques = normalizeSelectedTechniques(selectedTechniques);
+        saveSelectedTechniques(saved.id, normalizedTechniques);
+        onTechniquesSaved?.(normalizedTechniques);
       }
       saveStep1Metadata(saved.id, nextMeta);
       onMetadataSaved?.(nextMeta);
+      await flushWorkspaceSync(saved.id, saved.level, body.projectCodes);
       onSaved(saved, true);
     }
   };
@@ -213,7 +280,7 @@ export function Step1Scope({
   return (
     <section className="flow-step" aria-labelledby="step1-h" data-testid="step1">
       <div className="level-badge-row">
-        <h2 id="step1-h">ขั้นที่ 1: ขอบเขตและเทคนิค</h2>
+        <h2 id="step1-h">ขั้นตอนที่ 0 : วิเคราะห์สาเหตุที่แท้จริงของปัญหา (Initial CAR)</h2>
         <span className="level-badge" data-testid="locked-level-badge">
           {levelBadgeLabel}
         </span>
@@ -240,6 +307,19 @@ export function Step1Scope({
             maxLength={200}
             onChange={(e) => {
               set({ title: e.target.value });
+            }}
+          />
+        </FormField>
+
+        <FormField label="Product (ถ้ามี)">
+          <input
+            type="text"
+            data-testid="flow-product"
+            placeholder="ระบุชื่อผลิตภัณฑ์ / ระบบงาน (ไม่บังคับ)"
+            value={meta.product ?? ''}
+            maxLength={100}
+            onChange={(e) => {
+              setMeta((prev) => ({ ...prev, product: e.target.value }));
             }}
           />
         </FormField>
@@ -274,9 +354,9 @@ export function Step1Scope({
         )}
 
         <fieldset className="period-fieldset" data-testid="period-section">
-          <legend>Period</legend>
+          <legend>Project Data Period</legend>
           <div className="form-grid">
-            <FormField label="Date from" error={errors.periodFrom}>
+            <FormField label="Date From" error={errors.periodFrom}>
               <input
                 type="date"
                 data-testid="period-from"
@@ -286,7 +366,7 @@ export function Step1Scope({
                 }}
               />
             </FormField>
-            <FormField label="Date to" error={periodToError}>
+            <FormField label="Date To" error={periodToError}>
               <input
                 type="date"
                 data-testid="period-to"
@@ -363,7 +443,7 @@ export function Step1Scope({
         ) : (
           <TechniqueSelector
             selected={selectedTechniques}
-            onChange={setSelectedTechniques}
+            onChange={updateTechniques}
             error={errors.techniques}
             disabled={!canEdit}
           />
@@ -374,15 +454,7 @@ export function Step1Scope({
         step={1}
         busy={busy}
         canEdit={canEdit && !periodInvalid && (flow !== null || !isOrganization || canCreateOrganization)}
-        primaryLabel={
-          isSingleProblem
-            ? flow
-              ? 'บันทึกและไปวิเคราะห์สาเหตุราก'
-              : 'สร้างและไปวิเคราะห์สาเหตุราก'
-            : flow
-              ? 'บันทึกและไปขั้นถัดไป'
-              : 'สร้างและไปขั้นถัดไป'
-        }
+        primaryLabel="ขั้นตอนต่อไป"
         onPrimary={() => void submit()}
       />
     </section>

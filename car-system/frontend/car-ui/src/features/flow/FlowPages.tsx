@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { deleteFlow, getFlow, listFlows } from '../../api/flowApi';
-import { getFlowWorkspace, getWorkspaceSummaries } from '../../api/flowWorkspaceApi';
+import { getFlowWorkspace, getWorkspaceSummaries, type WorkspaceSummaryDto } from '../../api/flowWorkspaceApi';
 import { errorMessage } from '../../api/errors';
 import { FLOW_STEPS, formatCarCode, toUiCompletedStep, type FlowDetail, type FlowListItem } from '../../api/flowTypes';
 import { useSession } from '../../app/session';
@@ -16,7 +16,9 @@ import {
   loadSelectedTechniques,
   type AnalysisTechnique,
 } from './analysisTechniques';
+import { AutoSaveIndicator } from './components/AutoSaveIndicator';
 import { FlowDatabaseTable } from './components/FlowDatabaseTable';
+import { resetAutoSaveStatus } from './useAutoSave';
 import {
   filterFlowsByCategory,
   FLOW_CATEGORIES,
@@ -60,10 +62,13 @@ export function FlowDatabasePage({ category }: { category: FlowCategory }) {
   const state = useAsync(async (s) => {
     const [flows, summaries] = await Promise.all([
       listFlows(s),
-      getWorkspaceSummaries(s).catch(() => ({})),
+      getWorkspaceSummaries(s).catch((): Record<string, WorkspaceSummaryDto> => ({})),
     ]);
     hydrateWorkspaceSummaries(summaries, flows);
-    return flows;
+    return flows.map((f) => ({
+      ...f,
+      product: summaries[f.id]?.product ?? f.product ?? null,
+    }));
   }, [actor?.id]);
   const error = useErrorText(state.error);
   const toast = useToast();
@@ -200,6 +205,36 @@ export function FlowDetailPage() {
       unregisterActiveFlowWorkspace(flow.id);
     };
   }, [flow]);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  useEffect(() => {
+    resetAutoSaveStatus();
+  }, [id]);
+  // รีเฟรชข้อมูลอัตโนมัติเมื่อผู้ใช้สลับกลับมาจาก Excel Add-in และพบว่าเวอร์ชันฝั่ง server อัปเดตแล้ว
+  const { setData } = state;
+  useEffect(() => {
+    if (!flow) return;
+    let active = true;
+    const syncIfServerUpdated = () => {
+      if (document.visibilityState === 'hidden') return;
+      void getFlow(flow.id)
+        .then((latest) => {
+          if (active && latest.version !== flow.version) {
+            setData(latest);
+            setReloadNonce((n) => n + 1);
+          }
+        })
+        .catch(() => {
+          // Ignore transient network errors on background focus sync
+        });
+    };
+    window.addEventListener('focus', syncIfServerUpdated);
+    document.addEventListener('visibilitychange', syncIfServerUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', syncIfServerUpdated);
+      document.removeEventListener('visibilitychange', syncIfServerUpdated);
+    };
+  }, [flow, setData]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [selectedTechniquesByFlow, setSelectedTechniquesByFlow] = useState<Record<string, AnalysisTechnique[]>>({});
@@ -252,6 +287,23 @@ export function FlowDetailPage() {
   const isSingleProblem = flow.level === 'PROJECT' && step1Meta?.problemType === 'SINGLE_PROBLEM';
   const singleDone = uiCompleted >= 8 ? 4 : uiCompleted >= 7 ? 3 : uiCompleted >= 6 ? 2 : uiCompleted >= 1 ? 1 : 0;
 
+  const shouldSkipStep5 = () => {
+    const latestPrimary = loadPrimaryTechnique(flow.id);
+    return !latestPrimary || latestPrimary === 'FMEA';
+  };
+
+  const resolveNextStep = (currentStep: number): number => {
+    if (isSingleProblem && currentStep === 1) return 6;
+    if (currentStep === 4 && shouldSkipStep5()) return 6;
+    return Math.min(8, currentStep + 1);
+  };
+
+  const resolveBackStep = (currentStep: number): number => {
+    if (isSingleProblem && currentStep === 6) return 1;
+    if (currentStep === 6 && shouldSkipStep5()) return 4;
+    return Math.max(1, currentStep - 1);
+  };
+
   // Step 4: props ของขั้น
   const props: StepProps = {
     flow,
@@ -260,18 +312,20 @@ export function FlowDetailPage() {
       void flushWorkspaceSync(f.id, f.level, f.scope.projectCodes);
       toast.show('บันทึกแล้ว');
       if (next) {
-        const nextStep = isSingleProblem && step === 1 ? 6 : Math.min(8, step + 1);
-        go(nextStep);
+        go(resolveNextStep(step));
       }
     },
+    onAutoSaved: (f: FlowDetail) => {
+      state.setData(f);
+    },
     onNext: () => {
-      go(isSingleProblem && step === 1 ? 6 : Math.min(8, step + 1));
+      go(resolveNextStep(step));
     },
     onBack: () => {
-      go(isSingleProblem && step === 6 ? 1 : Math.max(1, step - 1));
+      go(resolveBackStep(step));
     },
   };
-  const key = `${String(step)}-${String(flow.version)}`;
+  const key = `${flow.id}-${String(step)}-${String(reloadNonce)}`;
   const displayCode = formatCarCode(flow.code);
   // Step 5: render
   return (
@@ -284,11 +338,9 @@ export function FlowDetailPage() {
           {displayCode} · {flow.title}
         </h1>
         <div className="button-row">
+          <AutoSaveIndicator />
           <button type="button" className="btn" disabled={exportBusy} onClick={() => { void exportWorkbook(); }}>
             {exportBusy ? 'กำลังส่งออก…' : 'Export Excel'}
-          </button>
-          <button type="button" className="btn" onClick={state.reload}>
-            โหลดข้อมูลล่าสุด
           </button>
         </div>
       </div>
@@ -325,6 +377,7 @@ export function FlowDetailPage() {
           onMetadataSaved={(nextMeta) => {
             setStep1MetaByFlow((prev) => ({ ...prev, [flow.id]: nextMeta }));
           }}
+          onAutoSaved={props.onAutoSaved}
           onSaved={props.onSaved}
         />
       )}

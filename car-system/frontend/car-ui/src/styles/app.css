@@ -1088,33 +1088,94 @@ a.btn-primary:active {
 /* ---------- Dialog ---------- */
 .dialog {
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 16px;
   padding: 0;
-  width: min(42rem, calc(100vw - 2rem));
+  width: min(30rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
   background: var(--surface);
   color: var(--text);
+  box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.28), 0 8px 20px -6px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+  animation: dialog-pop 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes dialog-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .dialog::backdrop {
   background: var(--overlay);
+  backdrop-filter: blur(3px);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+
+.dialog-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.dialog-icon-danger {
+  background: var(--danger-soft, rgba(220, 38, 38, 0.12));
+  color: var(--danger, #dc2626);
+}
+
+.dialog-icon-primary {
+  background: var(--primary-soft, rgba(37, 99, 235, 0.12));
+  color: var(--primary, #2563eb);
 }
 
 .dialog h2 {
-  padding: var(--space-4) var(--space-4) 0;
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 .dialog-body {
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-4);
   max-height: calc(100vh - 12rem);
   overflow: auto;
+  color: var(--text-muted, var(--text));
+  font-size: 0.94rem;
+  line-height: 1.55;
+}
+
+.dialog-lead {
+  margin: 0;
+  color: var(--text);
+}
+
+.dialog-subnote {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.06));
   border-top: 1px solid var(--divider);
 }
 

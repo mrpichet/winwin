@@ -14,7 +14,8 @@ export interface Step6MethodSelectorProps {
 }
 
 /**
- * การ์ดเลือกวิธีวิเคราะห์สาเหตุรากแบบ Multi-select Checkbox Cards (Fishbone / 5 Whys / FMEA).
+ * การ์ดเลือกวิธีวิเคราะห์สาเหตุรากเพิ่มเติม (Fishbone / 5 Whys).
+ * FMEA ถูกเปิดใช้งานให้อัตโนมัติเสมอตั้งแต่ขั้นที่ 1.3 โดยไม่ต้องกดเลือกซ้ำ.
  */
 export function Step6MethodSelector({
   options,
@@ -22,6 +23,8 @@ export function Step6MethodSelector({
   error,
   onToggle,
 }: Step6MethodSelectorProps) {
+  const optionalOptions = options.filter((o) => o.id !== 'FMEA');
+
   return (
     <fieldset
       className="technique-selector"
@@ -29,9 +32,15 @@ export function Step6MethodSelector({
       aria-invalid={error ? true : undefined}
       data-testid="rc-method-selector"
     >
-      <legend>วิธีวิเคราะห์สาเหตุราก — เลือกได้มากกว่า 1 วิธี *</legend>
+      <legend>วิธีวิเคราะห์สาเหตุรากเพิ่มเติม — เลือกได้มากกว่า 1 วิธี (ไม่บังคับ)</legend>
+      <div className="technique-mandatory-note" data-testid="rc-mandatory-fmea">
+        <span className="pill pill-system">FMEA (ระบบเลือกให้อัตโนมัติ)</span>
+        <span className="technique-card-desc">
+          ตาราง FMEA เชื่อมข้อมูลจากขั้นที่ 1.3 — เปิดดูและแก้ไขได้ทันทีโดยไม่ต้องเลือกเพิ่ม
+        </span>
+      </div>
       <div className="technique-card-grid">
-        {options.map((option) => {
+        {optionalOptions.map((option) => {
           const checked = selected.includes(option.id);
           return (
             <label

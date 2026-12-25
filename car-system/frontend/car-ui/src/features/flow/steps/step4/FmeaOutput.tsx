@@ -25,9 +25,9 @@ function buildInitialEntries(
     const existing = merged[row.id];
     const autoO = scaleFrequencyToOccurrence(row.frequency, maxFreq);
     if (!existing) {
-      merged[row.id] = { severity: null, occurrence: autoO, detection: null };
+      merged[row.id] = { severity: null, occurrence: autoO, detection: null, processActivity: '' };
     } else if (existing.occurrence === null) {
-      merged[row.id] = { ...existing, occurrence: autoO };
+      merged[row.id] = { ...existing, occurrence: autoO, processActivity: existing.processActivity ?? '' };
     }
   }
   return merged;
@@ -49,7 +49,7 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
     [flow.groups],
   );
 
-  const updateField = (groupId: string, field: keyof FmeaScoreEntry, raw: string) => {
+  const updateField = (groupId: string, field: 'severity' | 'occurrence' | 'detection', raw: string) => {
     const value = raw === '' ? null : Number(raw);
     const valid = value !== null && Number.isInteger(value) && value >= 1 && value <= 10 ? value : null;
     setEntries((prev) => {
@@ -60,10 +60,31 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
           maxFreq,
         ),
         detection: null,
+        processActivity: '',
       };
       const next: FmeaScoresMap = {
         ...prev,
         [groupId]: { ...current, [field]: valid },
+      };
+      saveFmeaScores(flow.id, next);
+      return next;
+    });
+  };
+
+  const updateProcessActivity = (groupId: string, value: string) => {
+    setEntries((prev) => {
+      const current: FmeaScoreEntry = prev[groupId] ?? {
+        severity: null,
+        occurrence: scaleFrequencyToOccurrence(
+          scores.find((r) => r.id === groupId)?.frequency ?? 0,
+          maxFreq,
+        ),
+        detection: null,
+        processActivity: '',
+      };
+      const next: FmeaScoresMap = {
+        ...prev,
+        [groupId]: { ...current, processActivity: value },
       };
       saveFmeaScores(flow.id, next);
       return next;
@@ -105,7 +126,7 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
         <div>
           <h3 id="output-fmea-h">FMEA</h3>
           <p className="muted">
-            Failure Mode and Effects Analysis / RPN (S × O × D) — ค่า Occurrence (O) ถูกคำนวณตั้งต้นจากความถี่รวมและแก้ไขได้
+            Failure Mode and Effects Analysis / RPN (S × O × E) — ค่า Occurrence (O) ถูกคำนวณตั้งต้นจากความถี่รวมและแก้ไขได้
           </p>
         </div>
         <div className="button-row">
@@ -138,17 +159,20 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
           </strong>
         </div>
         <div className="technique-kpi-card" data-testid="fmea-threshold">
-          <span className="technique-kpi-label">Recommended RPN Threshold</span>
-          <strong className="technique-kpi-value">≥ {RECOMMENDED_RPN_THRESHOLD} (High Risk)</strong>
+          <span className="technique-kpi-label">RPN Risk Thresholds</span>
+          <strong className="technique-kpi-value">
+            1–300 ต่ำ · 301–700 ปานกลาง · {RECOMMENDED_RPN_THRESHOLD}–1000 สูง
+          </strong>
         </div>
       </div>
 
       <div className="table-wrap">
         <table className="table table-compact" data-testid="fmea-output-table">
-          <caption className="visually-hidden">ตาราง FMEA สำหรับประเมิน Severity, Occurrence, Detection และคำนวณ RPN</caption>
+          <caption className="visually-hidden">ตาราง FMEA สำหรับประเมิน Severity, Occurrence, Escaping Detection และคำนวณ RPN</caption>
           <thead>
             <tr>
               <th scope="col">หมวดปัญหา</th>
+              <th scope="col">Process Activity</th>
               <th scope="col" className="num">จำนวนปัญหา</th>
               <th scope="col" className="num">ความถี่รวม</th>
               <th scope="col" className="num">Score ขั้น 2–3</th>
@@ -169,11 +193,11 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
               <th
                 scope="col"
                 className="num"
-                title="Detection (1–10): 1 = ตรวจพบได้แน่นอนก่อนหลุดรอด, 5 = ตรวจพบได้ปานกลาง, 10 = แทบตรวจไม่พบ"
+                title="Escaping Detection (1–10): 1 = ตรวจพบได้แน่นอนก่อนหลุดรอด, 5 = ตรวจพบได้ปานกลาง, 10 = แทบตรวจไม่พบ"
               >
-                <span className="th-tooltip">Detection (D) ⓘ</span>
+                <span className="th-tooltip">Escaping Detection (E) ⓘ</span>
               </th>
-              <th scope="col" className="num">RPN</th>
+              <th scope="col" className="num">RPN (S × O × E)</th>
             </tr>
           </thead>
           <tbody>
@@ -182,6 +206,21 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
               return (
                 <tr key={row.id} data-testid={`fmea-row-${row.id}`}>
                   <td>{row.name}</td>
+                  <td>
+                    <input
+                      type="text"
+                      className="cell-input"
+                      aria-label={`Process Activity ของหมวด ${row.name}`}
+                      data-testid={`fmea-activity-${row.id}`}
+                      placeholder="ระบุ Process Activity"
+                      maxLength={500}
+                      disabled={!flow.canEdit}
+                      value={row.entry.processActivity ?? ''}
+                      onChange={(e) => {
+                        updateProcessActivity(row.id, e.target.value);
+                      }}
+                    />
+                  </td>
                   <td className="num">{row.problemCount}</td>
                   <td className="num">{row.frequency}</td>
                   <td className="num muted">{formatNumber(row.score)}</td>
@@ -226,7 +265,7 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
                   <td className="num">
                     <select
                       className="fmea-scale-select"
-                      aria-label={`Detection ของหมวด ${row.name}`}
+                      aria-label={`Escaping Detection ของหมวด ${row.name}`}
                       data-testid={`fmea-d-${row.id}`}
                       disabled={!flow.canEdit}
                       value={row.entry.detection === null ? '' : String(row.entry.detection)}
@@ -251,7 +290,7 @@ export function FmeaOutput({ flow, scores }: TechniqueOutputProps) {
                         </span>
                       </span>
                     ) : (
-                      <span className="muted">รอระบุ S/O/D</span>
+                      <span className="muted">รอระบุ S/O/E</span>
                     )}
                   </td>
                 </tr>

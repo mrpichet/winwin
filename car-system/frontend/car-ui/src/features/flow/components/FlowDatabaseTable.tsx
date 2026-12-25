@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { formatCarCode, formatProjectCodesLabel, type FlowListItem } from '../../../api/flowTypes';
+import { TrashIcon } from '../../../components/TrashIcon';
 import { readStorageJson } from '../../../lib/storage';
 import type { FlowCategory } from '../flowCategories';
 import { FLOW_STORAGE_KEYS } from '../flowConstants';
@@ -17,6 +18,42 @@ const ACTION_LEVEL_LABEL: Record<FlowCategory, string> = {
   project: 'Project',
   product_service: 'Product',
 };
+
+export type CarWorkflowStatusLabel =
+  | 'Initial CAR'
+  | 'List Problems'
+  | 'Categorize Problems'
+  | 'Calculate and Analyze Problems'
+  | 'Select Problems'
+  | 'Analyze Root Cause & Propose Action Proposals';
+
+export interface CarWorkflowStatus {
+  label: CarWorkflowStatusLabel;
+  tone: 'initial' | 'list' | 'categorize' | 'calculate' | 'select' | 'analyze';
+}
+
+/**
+ * คำนวณสถานะขั้นตอนปัจจุบันของ CAR เพื่อแสดงเป็นป้าย Status (ชื่อภาษาอังกฤษในวงเล็บของแต่ละขั้น)
+ * บนทั้ง 3 CAR Database.
+ */
+export function resolveCarWorkflowStatus(flow: Pick<FlowListItem, 'id' | 'completedStep'>): CarWorkflowStatus {
+  if (flow.completedStep >= 5) {
+    return { label: 'Analyze Root Cause & Propose Action Proposals', tone: 'analyze' };
+  }
+  if (flow.completedStep === 4) {
+    return { label: 'Select Problems', tone: 'select' };
+  }
+  if (flow.completedStep === 3) {
+    return { label: 'Calculate and Analyze Problems', tone: 'calculate' };
+  }
+  if (flow.completedStep === 2) {
+    return { label: 'Categorize Problems', tone: 'categorize' };
+  }
+  if (flow.completedStep === 1) {
+    return { label: 'List Problems', tone: 'list' };
+  }
+  return { label: 'Initial CAR', tone: 'initial' };
+}
 
 function readMeetingDate(flowId: string): string {
   const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.step6CarInfo}${flowId}`);
@@ -52,6 +89,8 @@ export function FlowDatabaseTable({
             : meta.periodFrom || meta.periodTo || '—';
         const meetingDate = isProductService ? readMeetingDate(f.id) : '—';
         const categoryLabel = (meta.singleProblemCategory ?? '').trim() || '—';
+        const productLabel = (f.product ?? meta.product ?? '').trim() || '—';
+        const status = resolveCarWorkflowStatus(f);
 
         return (
           <article key={f.id} className="card car-db-card" role="listitem" data-testid={`car-card-${f.id}`}>
@@ -66,31 +105,27 @@ export function FlowDatabaseTable({
                 <span className="pill pill-system">{actionLevel}</span>
               </div>
 
-              {f.canEdit && (
-                <button
-                  type="button"
-                  className="btn flow-delete-button"
-                  aria-label={`ลบ CAR ${displayCode}`}
-                  title={`ลบ ${displayCode}`}
-                  onClick={() => {
-                    onRequestDelete(f);
-                  }}
+              <div className="car-db-card-actions">
+                <span
+                  className={`car-status-badge car-status-${status.tone}`}
+                  data-testid={`car-status-${f.id}`}
                 >
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  {status.label}
+                </span>
+                {f.canEdit && (
+                  <button
+                    type="button"
+                    className="btn flow-delete-button"
+                    aria-label={`ลบ CAR ${displayCode}`}
+                    title={`ลบ ${displayCode}`}
+                    onClick={() => {
+                      onRequestDelete(f);
+                    }}
                   >
-                    <path d="M3 6h18" />
-                    <path d="M8 6V4h8v2m3 0-1 14H6L5 6" />
-                    <path d="M10 11v5m4-5v5" />
-                  </svg>
-                </button>
-              )}
+                    <TrashIcon />
+                  </button>
+                )}
+              </div>
             </header>
 
             <dl className="car-db-meta-grid">
@@ -100,7 +135,12 @@ export function FlowDatabaseTable({
               </div>
               <div className="car-db-meta-item">
                 <dt>Product</dt>
-                <dd className="muted">—</dd>
+                <dd
+                  className={productLabel === '—' ? 'muted' : undefined}
+                  data-testid={`car-product-${f.id}`}
+                >
+                  {productLabel}
+                </dd>
               </div>
               <div className="car-db-meta-item">
                 <dt>Customer</dt>

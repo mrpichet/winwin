@@ -44,6 +44,10 @@ public record CarFlow(String id, String code, String title, FlowScope scope, Tec
     public static final List<String> DEFAULT_COLUMNS =
             List.of("id", "name", "category", "projectCode", "description", "frequency", "weight");
 
+    /** ลำดับคอลัมน์มาตรฐานรวม metricValue */
+    public static final List<String> EXTENDED_COLUMNS =
+            List.of("id", "name", "category", "projectCode", "description", "frequency", "weight", "metricValue");
+
     /**
      * ทำสำเนาแบบ immutable และป้องกัน null.
      */

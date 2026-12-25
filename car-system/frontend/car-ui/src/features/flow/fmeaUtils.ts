@@ -32,9 +32,9 @@ export function rpnRiskClass(rpn: number): RpnRiskLevel {
 
 export function classifyRpnRisk(rpn: number): { level: RpnRiskLevel; label: string } {
   const level = rpnRiskClass(rpn);
-  if (level === 'high') return { level, label: 'เสี่ยงสูง (High)' };
-  if (level === 'medium') return { level, label: 'เสี่ยงกลาง (Medium)' };
-  return { level, label: 'เสี่ยงต่ำ (Low)' };
+  if (level === 'high') return { level, label: 'ความเสี่ยงสูง (High)' };
+  if (level === 'medium') return { level, label: 'ความเสี่ยงปานกลาง (Medium)' };
+  return { level, label: 'ความเสี่ยงต่ำ (Low)' };
 }
 
 /**

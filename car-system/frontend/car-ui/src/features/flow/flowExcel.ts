@@ -98,6 +98,7 @@ function problemValues(problem: FlowProblem): CellValue[] {
     problem.description ?? '',
     problem.frequency,
     String(problem.weight),
+    problem.metricValue === null || problem.metricValue === undefined ? '' : String(problem.metricValue),
     problem.projectId ?? problem.projectCode,
   ];
 }
@@ -126,6 +127,7 @@ function addStep1ScopeSheet(sheets: WorkbookSheet[], flow: FlowDetail, usedNames
   sheet.rows.push(['Problem Type', PROBLEM_TYPE_LABEL[step1.problemType]]);
   sheet.rows.push(['Scope Mode', flow.scope.mode]);
   sheet.rows.push(['Projects', projects.join(', ')]);
+  sheet.rows.push(['Product', val(step1.product)]);
   sheet.rows.push(['Process', val(step1.process)]);
   sheet.rows.push(['Period From', periodFrom]);
   sheet.rows.push(['Period To', periodTo]);
@@ -152,7 +154,7 @@ function addStep2ProblemSheet(sheets: WorkbookSheet[], flow: FlowDetail, usedNam
     headerRow: 0,
   };
   addIdentity(sheet, flow, 'Step 2: Problem Table');
-  addTableHeader(sheet, ['ID', 'Problem Name', 'Category', 'Description', 'Frequency', 'Weight', 'Project ID']);
+  addTableHeader(sheet, ['ID', 'Problem Name', 'Category', 'Description', 'Frequency', 'Weight', 'Metric Value', 'Project ID']);
   flow.problems.forEach((problem) => sheet.rows.push(problemValues(problem)));
   sheets.push(sheet);
 }
@@ -273,7 +275,7 @@ function addStep4CalculationSheet(sheets: WorkbookSheet[], flow: FlowDetail, use
     sheet.rows.push(['FMEA (Step 4)']);
     addTableHeader(
       sheet,
-      ['Group ID', 'Group Name', 'Frequency', 'Severity (S)', 'Occurrence (O)', 'Detection (D)', 'RPN (S x O x D)'],
+      ['Group ID', 'Group Name', 'Frequency', 'Severity (S)', 'Occurrence (O)', 'Escaping Detection (E)', 'RPN (S x O x E)'],
       false,
     );
     groupIds.forEach((groupId) => {
@@ -299,7 +301,7 @@ function addStep4CalculationSheet(sheets: WorkbookSheet[], flow: FlowDetail, use
   // รวมผล Pick Chart (Step 4) ไว้ในชีตขั้นที่ 4 ด้วยหากเลือก Pick Chart หรือมีข้อมูลจัดกลุ่ม
   if (selectedTechniques.includes('PICK_CHART') || Object.keys(pickAssignments).length > 0) {
     sheet.rows.push([]);
-    sheet.rows.push(['Pick Chart (Step 4)']);
+    sheet.rows.push(['PICK chart (Step 4)']);
     addTableHeader(sheet, ['Group ID', 'Group Name', 'Quadrant'], false);
     groupIds.forEach((groupId) => {
       const group = groups.get(groupId);
@@ -438,6 +440,8 @@ function addStep6CarInfoSheet(
   sheet.rows.push(['Product/Project Name', carInfo.productProjectName]);
   sheet.rows.push(['CAR Topic', carInfo.carTopic]);
   sheet.rows.push(['Issue ID', carInfo.issueId]);
+  sheet.rows.push(['Approved by', carInfo.approvedBy ?? '']);
+  sheet.rows.push(['Approved Date', carInfo.approvedDate ?? '']);
   sheet.rows.push(['CAR Meeting Date', carInfo.meetingDate]);
   sheet.rows.push(['จำนวนผู้เข้าประชุม CAR (คน)', carInfo.attendeesCount]);
   sheet.rows.push(['ระยะเวลาที่ใช้ในการประชุม (นาที)', carInfo.durationMinutes]);
@@ -535,13 +539,14 @@ function addStep6FmeaSheet(
   addTableHeader(sheet, [
     'No.',
     'Process Step',
+    'Process Activity',
     'Potential Failure Mode',
     'Effect of Potential Failure',
     'Severity (S)',
     'Root Cause(s)',
     'Occurrence (O)',
-    'Escaping Detection (D)',
-    'RPN (S x O x D)',
+    'Escaping Detection (E)',
+    'RPN (S x O x E)',
     'Preventive & Mitigation (AP#)',
     'Re-Calc Severity',
     'Re-Calc Occurrence',
@@ -561,6 +566,7 @@ function addStep6FmeaSheet(
     sheet.rows.push([
       idx + 1,
       row.processStep,
+      row.processActivity ?? '',
       row.failureMode,
       row.effect,
       s,

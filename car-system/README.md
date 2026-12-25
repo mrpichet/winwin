@@ -36,7 +36,7 @@ car-system/
 │   ├── car-flow.md                  CAR Flow (Organization / Project / Product & Service), สูตร Pareto/Chi-square และ Sequence Diagram
 │   ├── api.md                       สัญญา REST API ทั้งหมด (รวม /flows และ /workspace)
 │   ├── architecture.md              สถาปัตยกรรม โครงสร้างแพ็กเกจ การเก็บข้อมูล SQL Server และความปลอดภัย
-│   ├── er-diagram.md                ER diagram (Mermaid) ของตาราง SQL Server (Flyway V1–V10)
+│   ├── er-diagram.md                ER diagram (Mermaid) ของตาราง SQL Server (Flyway V1–V16)
 │   └── code-quality-report.md
 └── scripts/
     ├── build                npm ci && npm run build แล้ว ./mvnw package → JAR เดียว
@@ -142,7 +142,7 @@ cd car-system
 
 - ไฟล์ข้อมูลมี `schemaVersion` และ migrate อัตโนมัติตอนอ่าน (ไฟล์จาก schema ที่ใหม่กว่าโปรแกรมจะถูกปฏิเสธ ไม่เขียนทับ)
 - วันเวลาใน API เป็น ISO-8601 พร้อม offset หน้าเว็บแสดงตามเวลา Asia/Bangkok และเลือกปี พ.ศ./ค.ศ. ได้ที่หน้าตั้งค่า (ค่าเริ่มต้น พ.ศ.)
-- Import Excel ผ่าน **CAR Excel Add-in** อ่าน Active Worksheet (สูงสุด 500 แถว / 50 คอลัมน์ รองรับคอลัมน์อื่นปนอยู่ด้วย Auto-Match + Column Mapping); Export Excel บนหน้าเว็บส่งออก workbook แยกชีตครบ **Step 1–6** (รวมทุกเทคนิคใน Step 4, แยกชีตแต่ละวิธีใน Step 6 และแยกชีตแต่ละ **Action Proposal `AP#XX`**) ดู [คู่มือใช้งานเว็บ](docs/how-to-use-web.md) และ [คู่มือ Excel Add-in](docs/how-to-use-excel-add-in.md)
+- Import Excel ผ่าน **CAR Excel Add-in** อ่าน Active Worksheet (รองรับทั้ง `.xlsx` / `.csv`, สูงสุด 500 แถว / 50 คอลัมน์, มีคอลัมน์อื่นปนอยู่ได้ด้วย Auto-Match + Column Mapping, รองรับ `Metric Value` ทศนิยม 3 ตำแหน่ง, Merged Cells ในหน่วยความจำ, ส่งออกซ้ำแบบ Upsert และบันทึกชื่อไฟล์/ชีตต้นทาง); Export Excel บนหน้าเว็บส่งออก workbook แยกชีตครบ **Step 1–6** (รวมทุกเทคนิคใน Step 4, แยกชีตแต่ละวิธีใน Step 6 และแยกชีตแต่ละ **Action Proposal `AP#XX`**) ดู [คู่มือใช้งานเว็บ](docs/how-to-use-web.md) และ [คู่มือ Excel Add-in](docs/how-to-use-excel-add-in.md)
 - Add-in production ต้องให้ `CAR_ADDIN_URL` ชี้ไปยัง HTTPS origin เดียวกับ CAR Web และตั้ง reverse proxy ให้ `/api/v1` ไปยัง backend; dev ใช้ `CAR_API_PROXY_TARGET` (ค่าเริ่มต้น `http://localhost:8080`). API ปัจจุบันยังไม่มี authentication จริง; actor selection ไม่ใช่การยืนยันตัวตน.
 
 ## การใช้งานหน้าจอ
@@ -151,8 +151,8 @@ cd car-system
 
 | หน้า | สิ่งที่ทำได้ |
 |---|---|
-| ฐานข้อมูล CAR (3 ฐานข้อมูล) | `CAR Organization Database`, `CAR Project Database`, `CAR Product & Service Database` — แสดงรายการแบบการ์ดสะอาดตา, สร้าง CAR ใหม่ (`CAR-20xx-xxxx`), เปิดแก้ไข หรือลบรายการ |
-| CAR Flow (Steps 1–6+) | `/flows/new` สร้าง (ขั้นที่ 1: โครงการ/Period/Process/เทคนิค), `/flows/{id}?step=N` ทำงานทีละขั้นพร้อม Stepper, Export Excel แบบแยกชีตครบทุกขั้น ดู [docs/car-flow.md](docs/car-flow.md) |
+| ฐานข้อมูล CAR (3 ฐานข้อมูล) | `CAR Organization Database`, `CAR Project Database`, `CAR Product & Service Database` — แสดงรายการแบบการ์ดสะอาดตาพร้อมป้าย Status (`Initial CAR` / `List Problems` / `Categorize Problems` / `Calculate and Analyze Problems` / `Select Problems` / `Analyze Root Cause & Propose Action Proposals`), `Product`, สร้าง CAR ใหม่ (`CAR-20xx-xxxx`), เปิดแก้ไข หรือลบรายการ |
+| CAR Flow (Steps 0, 1.1–1.4, 2) | `/flows/new` สร้าง (`ขั้นตอนที่ 0 : วิเคราะห์สาเหตุที่แท้จริงของปัญหา (Initial CAR)`), `/flows/{id}?step=N` ทำงานทีละขั้นพร้อม **Auto-Save**, Stepper (`1.1`–`1.4` อยู่ในกลุ่ม `Select Problems`, `2` อยู่ในกลุ่ม `Analyze Root Cause & Propose Action Proposals`), ข้ามขั้นที่ `1.4` ไปขั้นที่ `2` อัตโนมัติหากไม่เลือกเทคนิคเสริม, และ Export Excel แบบแยกชีตครบทุกขั้น ดู [docs/car-flow.md](docs/car-flow.md) |
 | Action Proposal (`AP#XX`) | `/flows/{id}/action-proposals/{apId}` บันทึกรายละเอียด Action Proposal แยกราย `AP#01`, `AP#02`, ... (รันเลขต่อเนื่องข้ามทุกแท็บในขั้นที่ 6) |
 | Excel Add-in | นำเข้าตารางปัญหาจาก Active Worksheet เข้าสู่ Step 2 พร้อม Auto-Match และ Column Mapping ดู [docs/how-to-use-excel-add-in.md](docs/how-to-use-excel-add-in.md) |
 
@@ -212,7 +212,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -b jar.txt -X PUT -H 'Content-Type: app
 | ชุดทดสอบ | คำสั่ง | ผลล่าสุด (3 ธ.ค. 2569) |
 |---|---|---|
 | Backend (JUnit 6 + MockMvc + HTTP จริง) | `cd backend && ./mvnw test` | ผ่าน 117 เทสต์ — CAR Flow (chi-square เทียบตำรา/Commons Math, จัดกลุ่ม, ตรวจทุกขั้น, ตัวสร้างสาเหตุแบบกฎและ LLM ที่ mock พร้อม fallback, สิทธิ์ 403, API ครบ 9 ขั้น), ArchitectureTest, กติกาข้อ 1–16, state machine, Pareto/FMEA/สถิติ, migration, atomic write/backup, concurrency, สถานการณ์ workflow, สัญญา API, cookie/CSRF |
-| Frontend unit (Vitest + Testing Library) | `cd frontend/car-ui && npm test` | ผ่าน 45 เทสต์ — ตารางลากคอลัมน์ (เมาส์/แป้นพิมพ์), FlowStepper, การตรวจข้อมูลทุกขั้น, จัดกลุ่ม, แก้ไขสาเหตุ, กราฟ Pareto/chi-square/ก่อน-หลัง, contrast ของ design tokens, วันที่ (พ.ศ./ค.ศ., เขตเวลา), StatusBadge, Stepper, ChecklistPanel, FmeaTable, API errors, ฟอร์มวิเคราะห์ |
+| Frontend unit (Vitest + Testing Library) | `cd frontend/car-ui && npm test` | ผ่าน 82 เทสต์ (23 ไฟล์) — Auto-Save (`useAutoSave`), ตารางลากคอลัมน์/แถว, FlowStepper, การตรวจข้อมูลทุกขั้น (รวม FMEA S/O/E ขั้น 1.3), จัดกลุ่ม, แก้ไขสาเหตุ (FMEA อัตโนมัติ + Fishbone + 5 Whys), กราฟ Pareto ปรับ XX/XX / Histogram พร้อม Normal curve / PICK Chart, FlowDatabaseTable (Product + Status), Excel Import/Export, contrast ของ design tokens, วันที่ (พ.ศ./ค.ศ.) |
 | E2E (Playwright, ต่อ backend จริง) | `cd frontend/car-ui && npm run e2e` | ผ่าน 12 เทสต์ — CAR Flow: Project ครบ 9 ขั้น (ตรวจข้อมูลบล็อก, เหตุผลบังคับ, ลากคอลัมน์, จัดกลุ่มทีละรายการ/เลือกทั้งหมด, แก้ไข+Reset สาเหตุ 3 วิธี), Organization แบบหลายโครงการ (สลับเทคนิคแล้วขั้นที่ 4 เปลี่ยน) และแบบช่วงวันที่, คำเตือน expected < 5, ข้ามขั้นไม่ได้, /dashboard ไม่มีหน้า; ของเดิม: วงจรเต็มผ่านหน้าจอ (ร่าง→ปิด), ปุ่มถูกบล็อกพร้อมเหตุผล, ไม่ผ่าน→รอบใหม่, 409 จากสองแท็บ, สลับผู้ใช้, รีเซ็ต |
 | Typecheck / lint | `npm run typecheck && npm run lint` | ผ่าน (TypeScript strict, ESLint strictTypeChecked, ห้าม `any`) |
 

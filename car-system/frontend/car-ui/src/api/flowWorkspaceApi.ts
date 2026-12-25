@@ -6,6 +6,7 @@ export interface WorkspaceSummaryDto {
   categoryType: string | null;
   problemType: string | null;
   processCode: string | null;
+  product: string | null;
   periodFrom: string | null;
   periodTo: string | null;
   singleProblemCategory: string | null;
@@ -16,6 +17,7 @@ export interface Step4FmeaScoreDto {
   severity: number | null;
   occurrence: number | null;
   detection: number | null;
+  processActivity?: string | null;
 }
 
 export interface TeamMemberDto {
@@ -28,6 +30,8 @@ export interface CarInformationDto {
   productProjectName: string;
   carTopic: string;
   issueId: string;
+  approvedBy?: string;
+  approvedDate?: string;
   meetingDate: string;
   attendeesCount: number | null;
   durationMinutes: number | null;
@@ -92,6 +96,7 @@ export interface Step6FmeaRowDto {
   id: string;
   groupId: string | null;
   processStep: string;
+  processActivity?: string | null;
   failureMode: string;
   effect: string;
   severity: number;
@@ -123,6 +128,7 @@ export interface FlowWorkspaceDto {
   categoryType: string | null;
   problemType: string | null;
   processCode: string | null;
+  product: string | null;
   periodFrom: string | null;
   periodTo: string | null;
   singleProblemName: string | null;

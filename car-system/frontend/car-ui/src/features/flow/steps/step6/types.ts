@@ -40,6 +40,7 @@ export interface FmeaTableRow {
   id: string;
   groupId?: string;
   processStep: string;
+  processActivity?: string;
   failureMode: string;
   effect: string;
   severity: number;
@@ -78,6 +79,8 @@ export interface CarInformationState {
   productProjectName: string;
   carTopic: string;
   issueId: string;
+  approvedBy?: string;
+  approvedDate?: string;
   meetingDate: string;
   attendeesCount: string;
   durationMinutes: string;

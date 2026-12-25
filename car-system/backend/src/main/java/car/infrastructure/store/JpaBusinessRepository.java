@@ -13,6 +13,7 @@ import car.domain.model.Channel;
 import car.domain.model.Project;
 import car.domain.model.Settings;
 import jakarta.persistence.EntityManager;
+import car.infrastructure.seed.SeedData;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -106,7 +107,7 @@ public class JpaBusinessRepository implements CarRepository, SettingsRepository,
         result.setVersion(1);
         result.setProjects(projects.findAllByOrderByPositionAscCodeAsc().stream()
                 .map(JpaBusinessRepository::toProject).toList());
-        result.setUsers(List.of());
+        result.setUsers(SeedData.defaultUsers());
         return result;
     }
 

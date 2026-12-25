@@ -89,6 +89,8 @@ public final class JpaFlowWorkspaceEntities {
         public Integer detection;
         @Column(name = "rpn")
         public Integer rpn;
+        @Column(name = "process_activity", length = 500)
+        public String processActivity;
 
         protected FlowStep4Fmea() {
         }
@@ -244,6 +246,8 @@ public final class JpaFlowWorkspaceEntities {
         public String groupId;
         @Column(name = "process_step", nullable = false, length = 500)
         public String processStep;
+        @Column(name = "process_activity", length = 500)
+        public String processActivity;
         @Column(name = "failure_mode", nullable = false, columnDefinition = "nvarchar(max)")
         public String failureMode;
         @Column(name = "effect", nullable = false, columnDefinition = "nvarchar(max)")

@@ -233,7 +233,9 @@ CAR Web ส่งออก CAR Flow แต่ละรายการเป็�
 Add-in ต้องโฮสต์บน HTTPS origin เดียวกับ CAR Web/API เพื่อใช้ session cookie และ CSRF token เดิม โดย reverse proxy ต้องส่งต่อ `/api/v1` ไป backend และคง cookie/session headers ไว้ ไม่เปิด CORS แบบ wildcard. ระบบปัจจุบันไม่มีการยืนยันตัวตนจริง; actor selection เป็นการเลือกผู้กระทำใน session ไม่ใช่ authentication. อย่าเผยแพร่ Add-in สู่ผู้ใช้ภายนอกจนกว่าจะมี identity provider และการอนุญาตระดับผู้ใช้ที่เหมาะสม.
 
 `RootCauseItem` เป็นรูปแบบเรียบเดียวกันทุกวิธี (ช่องที่ไม่เกี่ยวเป็น `null`):
-`{id, source, category (6M), cause, level, question, answer, failureMode, effect, severity, occurrence, detection, rpn}`
+- `/flows/{id}/problems/import/preview` และ `/flows/{id}/problems/import` รองรับ `metricValue` (ทศนิยมสูงสุด 3 ตำแหน่ง), `sourceFileName`, `sourceSheetName` และระบบ Upsert เมื่อ re-export ซ้ำจาก Excel Add-in
+- `/flows/{id}/workspace` ซิงก์ `product`, `approvedBy`, `approvedDate`, `selectedTechniques` (บังคับ `FMEA` ลำดับแรกเสมอ), `step4FmeaScores` (รวม `processActivity`), และ `step6FmeaRows` (รวม `processActivity`)
+- `{id, source, category (6M), cause, level, question, answer, failureMode, effect, severity, occurrence, detection (Escaping Detection E), rpn}`
 
 `FlowDetailResponse` (ฟิลด์หลัก):
 

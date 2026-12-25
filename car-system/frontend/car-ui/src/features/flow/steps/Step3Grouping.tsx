@@ -1,8 +1,9 @@
-import { useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { saveGroups, suggestGroups } from '../../../api/flowApi';
 import type { FlowProblem, ProblemGroup } from '../../../api/flowTypes';
-import { validateGroups } from '../flowValidation';
+import { hasErrors, validateGroups } from '../flowValidation';
 import { nextId, StepErrors, StepNav, useStepSave, type StepProps } from '../stepKit';
+import { useAutoSave } from '../useAutoSave';
 
 const NEW_GROUP = '__new__';
 const UNASSIGNED_TARGET = '__unassigned__';
@@ -41,15 +42,69 @@ export function groupFrequency(group: ProblemGroup, problems: FlowProblem[]): nu
 }
 
 /**
+ * จัดกลุ่มปัญหาอัตโนมัติตามค่า Category ที่เหมือนกัน (ตัดช่องว่างและไม่สนตัวพิมพ์เล็ก/ใหญ่)
+ * โดยรักษากลุ่มเดิมที่ผู้ใช้ปรับแก้ไว้และไม่ทำรหัสปัญหาที่เชื่อมอยู่หาย.
+ */
+export function autoGroupByCategory(
+  problems: readonly FlowProblem[],
+  existingGroups: readonly ProblemGroup[],
+): ProblemGroup[] {
+  const validProblemIds = new Set(problems.map((p) => p.id));
+  // Step 1: คงกลุ่มเดิมที่ผู้ใช้จัดไว้ (ไม่ทับกลุ่มเดิม)
+  const merged: ProblemGroup[] = existingGroups
+    .map((g) => ({
+      ...g,
+      problemIds: g.problemIds.filter((pid) => validProblemIds.has(pid)),
+    }))
+    .filter((g) => g.problemIds.length > 0);
+
+  const assignedIds = new Set<string>(merged.flatMap((g) => g.problemIds));
+  const usedGroupIds = merged.map((g) => g.id);
+  const groupByNormalizedName = new Map<string, ProblemGroup>();
+  for (const g of merged) {
+    const key = g.name.trim().toLowerCase();
+    if (key && !groupByNormalizedName.has(key)) {
+      groupByNormalizedName.set(key, g);
+    }
+  }
+
+  // Step 2: ปัญหาที่ยังไม่ถูกจัดกลุ่มแต่มีค่า Category (เช่น พิมพ์เพิ่มในหน้ารวบรวมปัญหา) → จัดเข้ากลุ่มให้อัตโนมัติ
+  // ส่วนปัญหาที่ผู้ใช้เว้นไว้ไม่จัดกลุ่มในขั้นที่ 3 จะมี category เป็นค่าว่าง ("") จึงยังคงอยู่ใน "ยังไม่ได้จัดกลุ่ม"
+  for (const p of problems) {
+    if (assignedIds.has(p.id)) continue;
+    const rawCat = p.category.trim();
+    if (!rawCat) continue;
+    const key = rawCat.toLowerCase();
+    const target = groupByNormalizedName.get(key);
+    if (target) {
+      target.problemIds = [...target.problemIds, p.id];
+    } else {
+      const id = nextId('g-cat-', usedGroupIds);
+      usedGroupIds.push(id);
+      const created: ProblemGroup = { id, name: rawCat, problemIds: [p.id], origin: 'SYSTEM' };
+      merged.push(created);
+      groupByNormalizedName.set(key, created);
+    }
+    assignedIds.add(p.id);
+  }
+
+  return merged;
+}
+
+/**
  * ขั้นที่ 3: จัดกลุ่มปัญหา — Toolbar สรุปสถานะ, Unassigned แบบปรับขนาดอัตโนมัติ และการ์ดกลุ่มแบบ Drag & Drop.
  * @param props ข้อมูลขั้น
  * @returns JSX
  */
-export function Step3Grouping({ flow, onSaved, onBack }: StepProps) {
-  const [groups, setGroups] = useState<ProblemGroup[]>(flow.groups);
+export function Step3Grouping({ flow, onSaved, onAutoSaved, onBack }: StepProps) {
+  const [groups, setGroups] = useState<ProblemGroup[]>(() => autoGroupByCategory(flow.problems, flow.groups));
   const [suggesting, setSuggesting] = useState(false);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [draggingProblemId, setDraggingProblemId] = useState<string | null>(null);
+  const versionRef = useRef(flow.version);
+  useEffect(() => {
+    versionRef.current = flow.version;
+  }, [flow.version]);
   const { busy, errors, run } = useStepSave();
 
   const problems = flow.problems;
@@ -57,12 +112,27 @@ export function Step3Grouping({ flow, onSaved, onBack }: StepProps) {
   const assigned = new Set(groups.flatMap((g) => g.problemIds));
   const unassigned = problems.filter((p) => !assigned.has(p.id));
 
+  const autoSave = useAutoSave<ProblemGroup[]>({
+    enabled: flow.canEdit,
+    debounceMs: 600,
+    onSave: async (nextGroups) => {
+      const body = nextGroups
+        .filter((g) => g.problemIds.length > 0)
+        .map((g) => ({ ...g, name: g.name.trim() }));
+      if (body.length === 0 || hasErrors(validateGroups(body, problems))) return;
+      const saved = await saveGroups(flow.id, versionRef.current, body);
+      versionRef.current = saved.version;
+      onAutoSaved?.(saved);
+    },
+  });
+
   const suggest = async () => {
     setSuggesting(true);
     const proposal = await run({}, () => suggestGroups(flow.id));
     setSuggesting(false);
     if (proposal) {
       setGroups(proposal);
+      autoSave.saveNow(proposal);
     }
   };
 
@@ -87,15 +157,25 @@ export function Step3Grouping({ flow, onSaved, onBack }: StepProps) {
       }
       gs = [...gs, { id: tid, name, problemIds: [], origin: 'USER' }];
     }
-    setGroups(assignProblems(gs, ids, tid));
+    const next = assignProblems(gs, ids, tid);
+    setGroups(next);
+    autoSave.saveNow(next);
   };
 
   const rename = (id: string, name: string) => {
-    setGroups((gs) => gs.map((g) => (g.id === id ? { ...g, name, origin: 'USER' } : g)));
+    setGroups((gs) => {
+      const next = gs.map((g) => (g.id === id ? { ...g, name, origin: 'USER' as const } : g));
+      autoSave.scheduleDebounced(next);
+      return next;
+    });
   };
 
   const removeGroup = (id: string) => {
-    setGroups((gs) => gs.filter((g) => g.id !== id));
+    setGroups((gs) => {
+      const next = gs.filter((g) => g.id !== id);
+      autoSave.saveNow(next);
+      return next;
+    });
   };
 
   const handleDragStart = (event: DragEvent<HTMLElement>, problemId: string) => {
@@ -124,7 +204,11 @@ export function Step3Grouping({ flow, onSaved, onBack }: StepProps) {
     setDragOverId(null);
     setDraggingProblemId(null);
     if (pid && problemById.has(pid)) {
-      setGroups((gs) => assignProblems(gs, [pid], groupId));
+      setGroups((gs) => {
+        const next = assignProblems(gs, [pid], groupId);
+        autoSave.saveNow(next);
+        return next;
+      });
     }
   };
 
@@ -135,14 +219,27 @@ export function Step3Grouping({ flow, onSaved, onBack }: StepProps) {
     setDragOverId(null);
     setDraggingProblemId(null);
     if (pid && problemById.has(pid)) {
-      setGroups((gs) => assignProblems(gs, [pid], null));
+      setGroups((gs) => {
+        const next = assignProblems(gs, [pid], null);
+        autoSave.saveNow(next);
+        return next;
+      });
     }
   };
 
   const submit = async () => {
+    await autoSave.flush();
     const body = groups.map((g) => ({ ...g, name: g.name.trim() }));
-    const saved = await run(validateGroups(body, problems), () => saveGroups(flow.id, flow.version, body));
-    if (saved) onSaved(saved, true);
+    const saved = await run(validateGroups(body, problems), () => saveGroups(flow.id, versionRef.current, body));
+    if (saved) {
+      versionRef.current = saved.version;
+      onSaved(saved, true);
+    }
+  };
+
+  const handleBack = async () => {
+    await autoSave.flush();
+    onBack();
   };
 
   const problemName = (id: string) => problemById.get(id)?.name ?? id;
@@ -151,7 +248,7 @@ export function Step3Grouping({ flow, onSaved, onBack }: StepProps) {
     <section className="flow-step" aria-labelledby="step3-h" data-testid="step3">
       <div className="section-head">
         <div>
-          <h2 id="step3-h">ขั้นที่ 3: จัดกลุ่มปัญหา</h2>
+          <h2 id="step3-h">ขั้นตอนที่ 1.2 : จัดกลุ่มปัญหา (Categorize Problems)</h2>
           <p className="hint">
             ลากปัญหาไปวางระหว่างหมวด หรือใช้ปุ่ม “ให้ระบบเสนอการจัดกลุ่ม” แล้วปรับแก้ตามต้องการ · ความถี่ของหมวดคำนวณจากผลรวมของปัญหาในกลุ่ม
           </p>
@@ -377,8 +474,8 @@ export function Step3Grouping({ flow, onSaved, onBack }: StepProps) {
         step={3}
         busy={busy}
         canEdit={flow.canEdit}
-        onBack={onBack}
-        primaryLabel="ยืนยันกลุ่มและไปขั้นถัดไป"
+        onBack={() => { void handleBack(); }}
+        primaryLabel="ขั้นตอนต่อไป"
         onPrimary={() => { void submit(); }}
       />
     </section>

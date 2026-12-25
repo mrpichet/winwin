@@ -21,10 +21,12 @@ export function selectedValidProblemImportRows(
   report: ProblemImportReport | null
 ): ProblemImportRow[] {
   if (!report) return [];
-  const validRowNumbers = new Set(
-    report.rows.filter((row) => row.status === "VALID").map((row) => row.rowNumber)
+  const exportableRowNumbers = new Set(
+    report.rows
+      .filter((row) => row.status === "VALID" || row.status === "IMPORTED")
+      .map((row) => row.rowNumber)
   );
   return rows.filter(
-    (row) => selectedRowNumbers.has(row.rowNumber) && validRowNumbers.has(row.rowNumber)
+    (row) => selectedRowNumbers.has(row.rowNumber) && exportableRowNumbers.has(row.rowNumber)
   );
 }

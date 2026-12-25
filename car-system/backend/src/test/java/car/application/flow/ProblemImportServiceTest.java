@@ -107,7 +107,7 @@ class ProblemImportServiceTest {
     }
 
     @Test
-    void rejectsNumericallyEqualWeightsForDuplicatesWithinImportAndAgainstExistingProblems() {
+    void rejectsNumericallyEqualWeightsForDuplicatesWithinImportAndUpsertsAgainstExistingProblems() {
         List<ProblemImportService.Row> rows = List.of(
                 new ProblemImportService.Row(2, "Same problem", "Category", "Description", "5", "2", "PRJ-A"),
                 new ProblemImportService.Row(3, "Same problem", "Category", "Description", "5", "2.0", "PRJ-A"));
@@ -120,6 +120,7 @@ class ProblemImportServiceTest {
         assertTrue(report.rows().get(1).issues().stream()
                 .anyMatch(issue -> issue.message().contains("ข้อมูลซ้ำ")));
 
+        // Re-exporting an identical row against existing problems is allowed (upserts cleanly without duplicating)
         FlowProblem existing = new FlowProblem("old-id", "Same problem", "Category", "PRJ-A", "PRJ-A",
                 "Description", 5, new BigDecimal("2.0"));
         CarFlow current = detail.flow().toBuilder().problems(List.of(existing)).build();
@@ -128,10 +129,9 @@ class ProblemImportServiceTest {
         ProblemImportService.Report againstExisting = imports.preview("flow-1", 4,
                 List.of(new ProblemImportService.Row(4, "Same problem", "Category", "Description", "5", "2", "PRJ-A")));
 
-        assertFalse(againstExisting.readyToImport());
-        assertEquals(1, againstExisting.failedRows());
-        assertTrue(againstExisting.rows().getFirst().issues().stream()
-                .anyMatch(issue -> issue.message().contains("ข้อมูลซ้ำ")));
+        assertTrue(againstExisting.readyToImport());
+        assertEquals(1, againstExisting.validRows());
+        assertEquals(0, againstExisting.failedRows());
     }
 
     @Test

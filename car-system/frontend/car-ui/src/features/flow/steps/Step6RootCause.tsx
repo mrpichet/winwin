@@ -15,8 +15,9 @@ import {
 import { formatDateTime } from '../../../lib/date';
 import { readStorageJson, writeStorageJson } from '../../../lib/storage';
 import { FLOW_STORAGE_KEYS } from '../flowConstants';
-import { validateRootCause, type FieldErrors } from '../flowValidation';
+import { type FieldErrors } from '../flowValidation';
 import { StepErrors, StepNav, useStepSave, type StepProps } from '../stepKit';
+import { flushWorkspaceSync } from '../flowWorkspaceSync';
 import { emitWorkspaceChanged } from '../workspaceSyncBus';
 import { CarInformationSection } from './step6/CarInformationSection';
 import { CarSummaryDetailTable } from './step6/CarSummaryDetailTable';
@@ -90,16 +91,28 @@ const ROOT_CAUSE_METHODS: readonly RootCauseMethodOption[] = [
   },
 ] as const;
 
+const MANDATORY_RC_METHOD: RootCauseMethod = 'FMEA';
 const VALID_METHODS = new Set<string>(ROOT_CAUSE_METHODS.map((m) => m.id));
+
+function normalizeSelectedMethods(methods: readonly RootCauseMethod[]): RootCauseMethod[] {
+  const uniqueOptional: RootCauseMethod[] = [];
+  for (const m of methods) {
+    if (m !== MANDATORY_RC_METHOD && VALID_METHODS.has(m) && !uniqueOptional.includes(m)) {
+      uniqueOptional.push(m);
+    }
+  }
+  return [MANDATORY_RC_METHOD, ...uniqueOptional];
+}
+
 function loadSelectedMethods(flowId: string, fallback: RootCauseMethod): RootCauseMethod[] {
   const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.step6Methods}${flowId}`);
-  if (!Array.isArray(parsed)) return [fallback];
+  if (!Array.isArray(parsed)) return normalizeSelectedMethods([fallback]);
   const valid = parsed.filter((item): item is RootCauseMethod => typeof item === 'string' && VALID_METHODS.has(item));
-  return valid.length > 0 ? valid : [fallback];
+  return normalizeSelectedMethods(valid.length > 0 ? valid : [fallback]);
 }
 
 function saveSelectedMethods(flowId: string, methods: readonly RootCauseMethod[]): void {
-  writeStorageJson(`${FLOW_STORAGE_KEYS.step6Methods}${flowId}`, methods);
+  writeStorageJson(`${FLOW_STORAGE_KEYS.step6Methods}${flowId}`, normalizeSelectedMethods(methods));
   emitWorkspaceChanged(flowId);
 }
 
@@ -223,7 +236,7 @@ function buildAutoConfirmedCauses(
  * ขั้นที่ 6: วิเคราะห์สาเหตุราก — Fishbone (6M) Visual Diagram, 5 Whys Chevron Waterfall, และ FMEA Grouped Table.
  */
 export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
-  const fallbackMethod: RootCauseMethod = flow.rootCause?.current?.method ?? 'FISHBONE';
+  const fallbackMethod: RootCauseMethod = flow.rootCause?.current?.method ?? MANDATORY_RC_METHOD;
   const categories = useMemo(() => getSelectedProblemCategories(flow), [flow]);
 
   const backendItemsFor = (m: RootCauseMethod) =>
@@ -232,7 +245,7 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
   const [selectedMethods, setSelectedMethods] = useState<RootCauseMethod[]>(() =>
     loadSelectedMethods(flow.id, fallbackMethod),
   );
-  const [activeTab, setActiveTab] = useState<RootCauseMethod>(() => selectedMethods[0] ?? fallbackMethod);
+  const [activeTab, setActiveTab] = useState<RootCauseMethod>(() => selectedMethods[0] ?? MANDATORY_RC_METHOD);
   const [metaByMethod, setMetaByMethod] = useState<MetaByMethod>(() => loadMetaByMethod(flow));
   const [carInfo, setCarInfo] = useState<CarInformationState>(() => loadCarInformation(flow));
   const [fishboneDiagrams, setFishboneDiagrams] = useState<FishboneByGroup>(() =>
@@ -301,12 +314,14 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
   );
 
   const toggleMethod = (id: RootCauseMethod) => {
+    if (id === MANDATORY_RC_METHOD) return;
     setSelectedMethods((prev) => {
-      const next = prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id];
+      const next = normalizeSelectedMethods(
+        prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id],
+      );
       saveSelectedMethods(flow.id, next);
-      if (next.length > 0 && !next.includes(activeTab)) {
-        const first = next[0];
-        if (first) setActiveTab(first);
+      if (!next.includes(activeTab)) {
+        setActiveTab(next[0] ?? MANDATORY_RC_METHOD);
       }
       return next;
     });
@@ -350,6 +365,7 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
       {
         id: `fmea-${String(Date.now())}-${nextNum}`,
         processStep: '',
+        processActivity: '',
         failureMode: '',
         effect: '',
         severity: 0,
@@ -511,20 +527,38 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
 
     const analyses: RootCauseAnalysis[] = selectedMethods.map((method) => {
       if (method === 'FISHBONE') {
-        return { method, items: fishboneDiagramsToRootCauseItems(fishboneDiagrams) };
+        const items = fishboneDiagramsToRootCauseItems(fishboneDiagrams);
+        return {
+          method,
+          items: items.length > 0
+            ? items
+            : [{ id: 'rc-fb-draft', source: 'USER_ADDED', category: 'METHOD', cause: 'บันทึกร่าง Fishbone', level: null, question: null, answer: null, failureMode: null, effect: null, severity: null, occurrence: null, detection: null, rpn: null }],
+        };
       }
       if (method === 'FIVE_WHYS') {
-        return { method, items: fiveWhysToRootCauseItems(fiveWhysState) };
+        const items = fiveWhysToRootCauseItems(fiveWhysState);
+        return {
+          method,
+          items: items.length > 0
+            ? items
+            : [{ id: 'rc-5w-draft', source: 'USER_ADDED', category: null, cause: null, level: 1, question: 'ทำไม? (ขั้นที่ 1)', answer: 'บันทึกร่าง 5 Whys', failureMode: null, effect: null, severity: null, occurrence: null, detection: null, rpn: null }],
+        };
       }
-      return { method, items: fmeaRowsToRootCauseItems(fmeaRows) };
+      const items = fmeaRowsToRootCauseItems(fmeaRows).map((it) => ({
+        ...it,
+        failureMode: it.failureMode?.trim() ? it.failureMode : '—',
+        cause: it.cause?.trim() ? it.cause : '—',
+        severity: it.severity && it.severity >= 1 ? it.severity : 1,
+        occurrence: it.occurrence && it.occurrence >= 1 ? it.occurrence : 1,
+        detection: it.detection && it.detection >= 1 ? it.detection : 1,
+      }));
+      return {
+        method,
+        items: items.length > 0
+          ? items
+          : [{ id: 'rc-fmea-draft', source: 'USER_ADDED', category: null, cause: '—', level: null, question: null, answer: null, failureMode: '—', effect: '', severity: 1, occurrence: 1, detection: 1, rpn: 1 }],
+      };
     });
-
-    for (const analysis of analyses) {
-      const methodErrors = validateRootCause(analysis);
-      for (const [k, msg] of Object.entries(methodErrors)) {
-        check[`${analysis.method}.${k}`] = msg;
-      }
-    }
 
     const primaryAnalysis = analyses[0];
     const saved = await run(check, async () => {
@@ -545,7 +579,7 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
 
   return (
     <section className="flow-step" aria-labelledby="step6-h" data-testid="step6">
-      <h2 id="step6-h">ขั้นที่ 6: วิเคราะห์สาเหตุราก</h2>
+      <h2 id="step6-h">ขั้นตอนที่ 2 : วิเคราะห์สาเหตุของปัญหาและนำเสนอวิธีแก้ (Analyze Root Cause &amp; Propose Action Proposals)</h2>
       <StepErrors errors={errors} keys={['methods', 'llmConsent', 'step', 'analysis']} />
 
       <fieldset disabled={!flow.canEdit} className="stack">
@@ -614,8 +648,13 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
           </button>
         </div>
 
-        {/* CAR Information & CAR Team Member Header (shared above all 3 methods) */}
-        <CarInformationSection state={carInfo} canEdit={flow.canEdit} onChange={updateCarInfo} />
+        {/* CAR Information & CAR Team Member Header (collapsible, shared above all 3 methods) */}
+        <CarInformationSection
+          flowCode={formatCarCode(flow.code)}
+          state={carInfo}
+          canEdit={flow.canEdit}
+          onChange={updateCarInfo}
+        />
 
         {/* Validation Summary Banner when user attempts to proceed with incomplete methods */}
         {showValidationSummary && !liveValidation.isValid && (
@@ -731,7 +770,7 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
                     <div className="button-row">
                       {method === 'FMEA' && fmeaSyncedFromStep4 && (
                         <span className="pill pill-system" data-testid="fmea-step4-sync-badge">
-                          เชื่อมข้อมูล S, O, D จากขั้นที่ 4
+                          เชื่อมข้อมูล S, O, E จากขั้นที่ 4
                         </span>
                       )}
                       <span className="technique-badge">{badgeText}</span>
@@ -829,8 +868,10 @@ export function Step6RootCause({ flow, onSaved, onBack }: StepProps) {
         step={6}
         busy={busy}
         canEdit={flow.canEdit}
-        onBack={onBack}
-        primaryLabel="บันทึกและไปขั้นมาตรการแก้ไข"
+        onBack={() => {
+          void flushWorkspaceSync(flow.id, flow.level, flow.scope.projectCodes).finally(onBack);
+        }}
+        primaryLabel="ขั้นตอนต่อไป"
         onPrimary={() => {
           void submit();
         }}

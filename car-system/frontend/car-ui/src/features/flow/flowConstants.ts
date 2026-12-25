@@ -9,6 +9,8 @@ export const FLOW_STORAGE_KEYS = {
   step4Fmea: 'car-flow:step4:fmea:',
   step4Pick: 'car-flow:step4:pick:',
   step4PrimaryTech: 'car-flow:step4:primary-tech:',
+  step4ParetoThreshold: 'car-flow:step4:pareto-threshold:',
+  step4Histogram: 'car-flow:step4:histogram:',
   step6Methods: 'car-flow:step6:methods:',
   step6Meta: 'car-flow:step6:meta:',
   step6Fishbone: 'car-flow:step6:fishbone-v2:',
@@ -20,8 +22,8 @@ export const FLOW_STORAGE_KEYS = {
   actionProposal: 'car-flow:ap-info-v2:',
 } as const;
 
-export const RECOMMENDED_RPN_THRESHOLD = 100;
-export const MEDIUM_RPN_THRESHOLD = 40;
+export const RECOMMENDED_RPN_THRESHOLD = 701;
+export const MEDIUM_RPN_THRESHOLD = 301;
 export const EFFORT_MINUTES_PER_MANDAY = 480; // 60 min × 8 hours
 
 export const PROCESS_OPTIONS = ['WIP-SE', 'WIP-PM', 'WIP-MAS', 'WIP-PR', 'WIP-PPQA'] as const;

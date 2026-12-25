@@ -16,19 +16,21 @@ export interface AnalysisTechniqueOption {
 const PARETO_OPTION: AnalysisTechniqueOption = {
   id: 'PARETO',
   label: 'Pareto',
-  description: 'Pareto Chart (80/20 Vital Few)',
+  description: 'Pareto Chart (Vital Few · ปรับสัดส่วนได้)',
 };
 
+export const MANDATORY_ANALYSIS_TECHNIQUE: AnalysisTechnique = 'FMEA';
+
 export const ANALYSIS_TECHNIQUES: readonly AnalysisTechniqueOption[] = [
-  {
-    id: 'PICK_CHART',
-    label: 'Pick chart',
-    description: 'Impact vs. Effort Matrix',
-  },
   {
     id: 'FMEA',
     label: 'FMEA',
     description: 'Failure Mode and Effects Analysis / RPN',
+  },
+  {
+    id: 'PICK_CHART',
+    label: 'PICK Chart',
+    description: 'Impact vs. Effort Matrix',
   },
   {
     id: 'HISTOGRAM',
@@ -38,7 +40,10 @@ export const ANALYSIS_TECHNIQUES: readonly AnalysisTechniqueOption[] = [
   PARETO_OPTION,
 ] as const;
 
-export const DEFAULT_ANALYSIS_TECHNIQUES: readonly AnalysisTechnique[] = ['PARETO'];
+export const OPTIONAL_ANALYSIS_TECHNIQUES: readonly AnalysisTechniqueOption[] =
+  ANALYSIS_TECHNIQUES.filter((t) => t.id !== MANDATORY_ANALYSIS_TECHNIQUE);
+
+export const DEFAULT_ANALYSIS_TECHNIQUES: readonly AnalysisTechnique[] = [MANDATORY_ANALYSIS_TECHNIQUE];
 
 const VALID_IDS = new Set<string>(ANALYSIS_TECHNIQUES.map((t) => t.id));
 
@@ -46,10 +51,14 @@ export function isAnalysisTechnique(value: string): value is AnalysisTechnique {
   return VALID_IDS.has(value);
 }
 
+/**
+ * จัดเรียงเทคนิควิเคราะห์โดยบังคับให้ FMEA อยู่ตำแหน่งแรก (index 0) เสมอ
+ * ตามด้วยเทคนิคเสริมอื่นๆ ที่ผู้ใช้เลือกแบบไม่ซ้ำกัน.
+ */
 export function normalizeSelectedTechniques(values: readonly string[] | null | undefined): AnalysisTechnique[] {
-  if (!values) return [];
-  const seen = new Set<AnalysisTechnique>();
-  const out: AnalysisTechnique[] = [];
+  const seen = new Set<AnalysisTechnique>([MANDATORY_ANALYSIS_TECHNIQUE]);
+  const out: AnalysisTechnique[] = [MANDATORY_ANALYSIS_TECHNIQUE];
+  if (!values) return out;
   for (const v of values) {
     if (isAnalysisTechnique(v) && !seen.has(v)) {
       seen.add(v);
@@ -64,15 +73,14 @@ export function getTechniqueOption(id: AnalysisTechnique): AnalysisTechniqueOpti
 }
 
 export function formatSelectedTechniques(techniques: readonly AnalysisTechnique[]): string {
-  if (techniques.length === 0) return '—';
-  return techniques.map((t) => getTechniqueOption(t).label).join(', ');
+  const normalized = normalizeSelectedTechniques(techniques);
+  return normalized.map((t) => getTechniqueOption(t).label).join(', ');
 }
 
 export function loadSelectedTechniques(flowId: string): AnalysisTechnique[] {
   const parsed = readStorageJson(`${FLOW_STORAGE_KEYS.selectedTechniques}${flowId}`);
   if (!Array.isArray(parsed)) return [...DEFAULT_ANALYSIS_TECHNIQUES];
-  const normalized = normalizeSelectedTechniques(parsed.filter((item): item is string => typeof item === 'string'));
-  return normalized.length > 0 ? normalized : [...DEFAULT_ANALYSIS_TECHNIQUES];
+  return normalizeSelectedTechniques(parsed.filter((item): item is string => typeof item === 'string'));
 }
 
 export function saveSelectedTechniques(flowId: string, techniques: readonly AnalysisTechnique[]): void {

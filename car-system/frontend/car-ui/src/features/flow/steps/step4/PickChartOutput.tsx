@@ -60,7 +60,7 @@ function PickCategoryChip({
       {canEdit && (
         <select
           className="pick-chip-select"
-          aria-label={`ย้ายหมวด ${row.name} ไปยังช่อง Pick chart`}
+          aria-label={`ย้ายหมวด ${row.name} ไปยังช่อง PICK chart`}
           data-testid={`pick-select-${row.id}`}
           value={assignedQuadrant ?? 'UNASSIGNED'}
           onChange={(e) => {
@@ -130,7 +130,7 @@ export function PickChartOutput({ flow, scores }: TechniqueOutputProps) {
     <section className="card technique-output-card" aria-labelledby="output-pick-h" data-testid="technique-output-PICK_CHART">
       <header className="technique-output-head">
         <div>
-          <h3 id="output-pick-h">Pick chart</h3>
+          <h3 id="output-pick-h">PICK chart</h3>
           <p className="muted">
             Impact vs. Effort Matrix — ลากหมวดปัญหาไปวางในช่องที่ต้องการ หรือเลือกจากรายการด้านข้าง ({scores.length - unassignedRows.length}/{scores.length} หมวดที่จัดวางแล้ว)
           </p>
@@ -150,7 +150,7 @@ export function PickChartOutput({ flow, scores }: TechniqueOutputProps) {
         </div>
 
         <div className="pick-matrix-main">
-          <div className="pick-matrix-grid" role="region" aria-label="Pick chart 2x2 Impact vs Effort Matrix">
+          <div className="pick-matrix-grid" role="region" aria-label="PICK chart 2x2 Impact vs Effort Matrix">
             {QUADRANTS.map((q) => {
               const items = scores.filter((row) => assignments[row.id] === q.id);
               const isDropTarget = dragOverTarget === q.id;

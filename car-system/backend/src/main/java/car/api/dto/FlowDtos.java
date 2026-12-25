@@ -367,11 +367,14 @@ public final class FlowDtos {
      * @param llmAvailable     ระบบเปิด LLM หรือไม่
      */
     public record FlowProblemDto(String id, String name, String category, String projectCode, String projectId,
-                                 String description, int frequency, String weight) {
+                                 String description, int frequency, String weight, String metricValue,
+                                 String sourceFileName, String sourceSheetName) {
         public static FlowProblemDto of(FlowProblem problem) {
             return new FlowProblemDto(problem.id(), problem.name(), problem.category(), problem.projectCode(),
                     problem.projectId(), problem.description(), problem.frequency(),
-                    problem.weight() == null ? null : problem.weight().toPlainString());
+                    problem.weight() == null ? null : problem.weight().toPlainString(),
+                    problem.metricValue() == null ? null : problem.metricValue().toPlainString(),
+                    problem.sourceFileName(), problem.sourceSheetName());
         }
     }
 

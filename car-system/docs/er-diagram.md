@@ -48,11 +48,14 @@ erDiagram
         string category_type "ORGANIZATION / PROJECT / PRODUCT_SERVICE"
         string problem_type "SINGLE_PROBLEM / PROBLEM_COLLECTION"
         string process_code "WIP-SE / WIP-PM / WIP-MAS / WIP-PR / WIP-PPQA"
+        string product "V11: Product name (nullable)"
         date period_from
         date period_to
         string primary_technique
         string car_topic
         string issue_id
+        string approved_by "V13: Approved By (nullable)"
+        date approved_date "V15: Approved Date (nullable)"
         date car_meeting_date
         int meeting_attendees
         int meeting_duration_minutes
@@ -71,7 +74,7 @@ erDiagram
     }
 ```
 
-CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM`, `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, `FLOW_HYPOTHESIS_CONFIG`, และตารางเชิงสัมพันธ์เพิ่มเติม (V7–V10): `FLOW_SELECTED_TECHNIQUE`, `FLOW_STEP4_FMEA`, `FLOW_STEP4_PICK_CHART`, `FLOW_TEAM_MEMBER`, `FLOW_SELECTED_RC_METHOD`, `FLOW_FISHBONE`, `FLOW_FIVE_WHYS_STEP`, `FLOW_RC_SUMMARY_DETAIL`, `FLOW_STEP6_FMEA`, `FLOW_ACTION_PROPOSAL`.
+CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM` (`metric_value` V12, `source_file_name` & `source_sheet_name` V16), `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, `FLOW_HYPOTHESIS_CONFIG`, และตารางเชิงสัมพันธ์เพิ่มเติม (V7–V16): `FLOW_SELECTED_TECHNIQUE`, `FLOW_STEP4_FMEA` (`process_activity` V14), `FLOW_STEP4_PICK_CHART`, `FLOW_TEAM_MEMBER`, `FLOW_SELECTED_RC_METHOD`, `FLOW_FISHBONE`, `FLOW_FIVE_WHYS_STEP`, `FLOW_RC_SUMMARY_DETAIL`, `FLOW_STEP6_FMEA` (`process_activity` V14), `FLOW_ACTION_PROPOSAL` (`phase_found`).
 
 ```mermaid
 erDiagram
@@ -172,7 +175,10 @@ erDiagram
         string projectCode FK
         string description
         int frequency
-        double weight
+        decimal weight "3 decimals"
+        decimal metric_value "V12: DECIMAL(18,3) nullable"
+        string source_file_name "V16: Excel workbook name"
+        string source_sheet_name "V16: Excel sheet name"
     }
     PROBLEM_GROUP {
         string id PK

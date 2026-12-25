@@ -11,6 +11,7 @@ public record FlowWorkspace(
         String categoryType,
         String problemType,
         String processCode,
+        String product,
         String periodFrom,
         String periodTo,
         String singleProblemName,
@@ -32,9 +33,9 @@ public record FlowWorkspace(
 ) {
     public static FlowWorkspace empty() {
         return new FlowWorkspace(
-                null, null, null, null, null,
+                null, null, null, null, null, null,
                 null, null, null, null,
-                List.of(), null,
+                List.of("FMEA"), null,
                 Map.of(), Map.of(),
                 null, List.of(), List.of(), null,
                 List.of(), List.of(), List.of(), List.of()
@@ -46,6 +47,7 @@ public record FlowWorkspace(
             String categoryType,
             String problemType,
             String processCode,
+            String product,
             String periodFrom,
             String periodTo,
             String singleProblemCategory,
@@ -56,7 +58,8 @@ public record FlowWorkspace(
     public record Step4FmeaScore(
             Integer severity,
             Integer occurrence,
-            Integer detection
+            Integer detection,
+            String processActivity
     ) {
         public Integer rpn() {
             if (severity == null || occurrence == null || detection == null) return null;
@@ -75,6 +78,8 @@ public record FlowWorkspace(
             String productProjectName,
             String carTopic,
             String issueId,
+            String approvedBy,
+            String approvedDate,
             String meetingDate,
             Integer attendeesCount,
             Integer durationMinutes,
@@ -147,6 +152,7 @@ public record FlowWorkspace(
             String id,
             String groupId,
             String processStep,
+            String processActivity,
             String failureMode,
             String effect,
             int severity,

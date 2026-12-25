@@ -24,7 +24,7 @@ export const MAX_TEXT = 2000;
 /** ช่วงวันที่สูงสุด (วัน) */
 export const MAX_RANGE_DAYS = 3 * 366;
 /** คอลัมน์มาตรฐานของตารางปัญหา */
-export const DEFAULT_COLUMNS = ['id', 'name', 'category', 'projectCode', 'description', 'frequency', 'weight'] as const;
+export const DEFAULT_COLUMNS = ['id', 'name', 'category', 'projectCode', 'description', 'frequency', 'weight', 'metricValue'] as const;
 
 /**
  * เพิ่มข้อผิดพลาด (เก็บข้อความแรกของแต่ละช่อง).
@@ -118,7 +118,7 @@ export function validateScope(
   if (process !== undefined && !process) {
     add(e, 'process', 'กรุณาเลือก Process');
   }
-  // Step 5: เทคนิควิเคราะห์ (ต้องเลือกอย่างน้อย 1 เทคนิคเมื่อใช้งานแบบ multi-select)
+  // Step 5: เทคนิควิเคราะห์ (FMEA ระบบเลือกให้อัตโนมัติเสมอ ส่วน PICK Chart / Histogram / Pareto เป็นทางเลือก)
   if (selectedTechniques !== undefined && selectedTechniques.length === 0) {
     add(e, 'techniques', 'กรุณาเลือกเทคนิควิเคราะห์อย่างน้อย 1 เทคนิค');
   }
@@ -154,12 +154,19 @@ export function validateProblems(problems: FlowProblem[], allowedProjects: strin
       p.projectCode,
       p.frequency,
       normalizedWeight(p.weight),
+      p.metricValue === null || p.metricValue === undefined || String(p.metricValue).trim() === ''
+        ? ''
+        : normalizedWeight(p.metricValue),
     ]);
-    if (duplicates.has(duplicateKey)) {
+    if (p.name.trim().length > 0 && duplicates.has(duplicateKey)) {
       add(e, `${f}.name`, 'ข้อมูลซ้ำกับรายการเดิมหรือแถวอื่นในไฟล์');
     }
-    duplicates.add(duplicateKey);
-    required(e, `${f}.name`, p.name, 'ชื่อปัญหา', MAX_TEXT);
+    if (p.name.trim().length > 0) {
+      duplicates.add(duplicateKey);
+    }
+    if (p.name.length > MAX_TEXT) {
+      add(e, `${f}.name`, `ชื่อปัญหาต้องไม่เกิน ${String(MAX_TEXT)} ตัวอักษร`);
+    }
     if (p.category.length > MAX_NAME) {
       add(e, `${f}.category`, `หมวดต้องไม่เกิน ${String(MAX_NAME)} ตัวอักษร`);
     }
@@ -176,6 +183,12 @@ export function validateProblems(problems: FlowProblem[], allowedProjects: strin
     }
     if (!validWeight(p.weight)) {
       add(e, `${f}.weight`, 'น้ำหนักต้องอยู่ระหว่าง 1–10');
+    }
+    if (p.metricValue !== undefined && p.metricValue !== null && String(p.metricValue).trim() !== '') {
+      const mv = Number(p.metricValue);
+      if (!Number.isFinite(mv)) {
+        add(e, `${f}.metricValue`, 'Metric Value ต้องเป็นตัวเลข');
+      }
     }
   });
   // Step 3: ความถี่รวม
@@ -215,6 +228,7 @@ export function validateGroups(groups: ProblemGroup[], problems: FlowProblem[]):
     return e;
   }
   // Step 2: ตรวจชื่อและสมาชิก
+  const validProblemIds = new Set(problems.map((p) => p.id));
   const names = new Set<string>();
   const seen = new Set<string>();
   groups.forEach((g, i) => {
@@ -229,17 +243,15 @@ export function validateGroups(groups: ProblemGroup[], problems: FlowProblem[]):
       add(e, `${f}.problemIds`, `กลุ่ม "${g.name}" ยังไม่มีปัญหา`);
     }
     g.problemIds.forEach((pid) => {
-      if (seen.has(pid)) {
+      if (!validProblemIds.has(pid)) {
+        add(e, `${f}.problemIds`, `ไม่พบปัญหา ${pid}`);
+      } else if (seen.has(pid)) {
         add(e, `${f}.problemIds`, `ปัญหา ${pid} อยู่ในหลายกลุ่ม`);
       }
       seen.add(pid);
     });
   });
-  // Step 3: ปัญหาที่ยังไม่ได้จัดกลุ่ม
-  const missing = problems.filter((p) => !seen.has(p.id)).length;
-  if (missing > 0) {
-    add(e, 'groups', `ยังมีปัญหาที่ไม่ได้จัดกลุ่ม ${String(missing)} รายการ`);
-  }
+  // อนุญาตให้มีปัญหาที่ยังไม่ได้จัดกลุ่มเหลืออยู่ได้ (ผู้ใช้เลือกไม่จัดกลุ่มปัญหาที่ไม่ต้องการได้)
   return e;
 }
 

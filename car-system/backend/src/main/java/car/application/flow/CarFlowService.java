@@ -255,7 +255,25 @@ public class CarFlowService {
                             g.origin() == null ? car.domain.flow.GroupOrigin.USER : g.origin()))
                     .toList();
             throwIfAny(FlowValidator.groups(groups, flow.problems()));
-            // Step 2: น้ำหนักของหมวดใหม่ = ค่าเฉลี่ยน้ำหนักของปัญหาในหมวด (ผู้ใช้ปรับได้ในขั้นที่ 4)
+            // Step 2: ซิงก์ชื่อกลุ่มจากขั้นที่ 3 กลับไปอัปเดตคอลัมน์ category ของแต่ละปัญหาในขั้นที่ 2
+            Map<String, String> groupNameByProblemId = new HashMap<>();
+            for (ProblemGroup g : groups) {
+                for (String pid : g.problemIds()) {
+                    groupNameByProblemId.put(pid, g.name());
+                }
+            }
+            List<FlowProblem> syncedProblems = flow.problems().stream()
+                    .map(p -> {
+                        String newCategory = groupNameByProblemId.getOrDefault(p.id(), "");
+                        if (newCategory.equals(p.category())) {
+                            return p;
+                        }
+                        return new FlowProblem(p.id(), p.name(), newCategory, p.projectCode(), p.projectId(),
+                                p.description(), p.frequency(), p.weight(), p.metricValue(),
+                                p.sourceFileName(), p.sourceSheetName());
+                    })
+                    .toList();
+            // Step 3: น้ำหนักของหมวดใหม่ = ค่าเฉลี่ยน้ำหนักของปัญหาในหมวด (ผู้ใช้ปรับได้ในขั้นที่ 4)
             Map<String, Double> weights = new HashMap<>();
             for (ProblemGroup g : groups) {
                 weights.put(g.id(), flow.weights().containsKey(g.id()) ? flow.weights().get(g.id()) : defaultWeight(flow, g));
@@ -270,7 +288,7 @@ public class CarFlowService {
                             flow.selection().reason());
                 }
             }
-            return flow.toBuilder().groups(groups).weights(weights).selection(sel).build();
+            return flow.toBuilder().problems(syncedProblems).groups(groups).weights(weights).selection(sel).build();
         });
     }
 
@@ -706,7 +724,8 @@ public class CarFlowService {
 
     private static FlowProblem trim(FlowProblem p) {
         return new FlowProblem(trimOrNull(p.id()), trimOrNull(p.name()), trimOrNull(p.category()), p.projectCode(),
-                p.projectId(), trimOrNull(p.description()), p.frequency(), p.weight());
+                p.projectId(), trimOrNull(p.description()), p.frequency(), p.weight(), p.metricValue(),
+                trimOrNull(p.sourceFileName()), trimOrNull(p.sourceSheetName()));
     }
 
     private static String trimOrNull(String s) {

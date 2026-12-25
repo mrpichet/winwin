@@ -39,6 +39,9 @@ export interface FlowProblem {
   description: string | null;
   frequency: number;
   weight: number | string;
+  metricValue?: number | string | null;
+  sourceFileName?: string | null;
+  sourceSheetName?: string | null;
 }
 
 /** กลุ่มปัญหา (ProblemGroup) */
@@ -259,6 +262,7 @@ export interface FlowListItem {
   title: string;
   level: CarLevel;
   scopeLabel: string;
+  product?: string | null;
   completedStep: number;
   updatedAt: string;
   version: number;
@@ -281,12 +285,12 @@ export const ALPHAS = [0.01, 0.05, 0.1] as const;
 
 /** ชื่อขั้นทั้ง 8 ของ CAR Workflow */
 export const FLOW_STEPS = [
-  'ขอบเขตและเทคนิค',
-  'ตารางปัญหา',
-  'จัดกลุ่มปัญหา',
-  'คำนวณและวิเคราะห์',
-  'เลือกปัญหาที่จะแก้',
-  'วิเคราะห์สาเหตุราก',
+  'ขั้นตอนที่ 0 : วิเคราะห์สาเหตุที่แท้จริงของปัญหา (Initial CAR)',
+  'ขั้นตอนที่ 1.1 : รวบรวมปัญหา (List Problems)',
+  'ขั้นตอนที่ 1.2 : จัดกลุ่มปัญหา (Categorize Problems)',
+  'ขั้นตอนที่ 1.3 : คำนวณและวิเคราะห์ (Calculate and Analyze Problems)',
+  'ขั้นตอนที่ 1.4 : เลือกปัญหาที่จะแก้ (Select Problems)',
+  'ขั้นตอนที่ 2 : วิเคราะห์สาเหตุของปัญหาและนำเสนอวิธีแก้ (Analyze Root Cause & Propose Action Proposals)',
   'มาตรการแก้ไข',
   'ตรวจประสิทธิผล',
 ] as const;

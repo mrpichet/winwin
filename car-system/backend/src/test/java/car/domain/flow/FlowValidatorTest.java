@@ -48,11 +48,14 @@ class FlowValidatorTest {
         assertTrue(has(FlowValidator.problems(List.of(), null, scope, PROJECTS), "problems"));
         List<FieldError> e = FlowValidator.problems(List.of(
                 new FlowProblem("1", "", "", "PRJ-B", null, -1, 11)), null, scope, PROJECTS);
-        assertTrue(has(e, "problems[0].name"));
+        assertFalse(has(e, "problems[0].name"));
         assertFalse(has(e, "problems[0].category"));
         assertTrue(has(e, "problems[0].projectCode"));
         assertTrue(has(e, "problems[0].frequency"));
         assertTrue(has(e, "problems[0].weight"));
+        assertTrue(has(FlowValidator.problems(List.of(
+                new FlowProblem("1", "x".repeat(FlowValidator.MAX_TEXT + 1), "c", "PRJ-A", null, 1, 1)),
+                null, scope, PROJECTS), "problems[0].name"));
         assertTrue(has(FlowValidator.problems(List.of(new FlowProblem("1", "n", "c", "PRJ-A", null, 1, 1)),
                 List.of("id", "name"), scope, PROJECTS), "columnOrder"));
         assertTrue(FlowValidator.problems(List.of(new FlowProblem("1", "n", "c", "PRJ-A", null, 1, 1)),
@@ -72,10 +75,10 @@ class FlowValidatorTest {
     }
 
     @Test
-    @DisplayName("ขั้นที่ 3: ทุกปัญหาต้องอยู่ในกลุ่มเดียว และชื่อหมวดห้ามว่าง/ซ้ำ")
+    @DisplayName("ขั้นที่ 3: อนุญาตให้มีปัญหาที่ยังไม่ได้จัดกลุ่มได้ แต่ห้ามชื่อหมวดว่าง/ซ้ำหรือปัญหาซ้ำหลายกลุ่ม")
     void groups() {
         List<FlowProblem> ps = List.of(new FlowProblem("1", "a", "c", "PRJ-A", null, 1, 1), new FlowProblem("2", "b", "c", "PRJ-A", null, 1, 1));
-        assertTrue(has(FlowValidator.groups(List.of(new ProblemGroup("g1", "A", List.of("1"), GroupOrigin.USER)), ps), "groups"));
+        assertTrue(FlowValidator.groups(List.of(new ProblemGroup("g1", "A", List.of("1"), GroupOrigin.USER)), ps).isEmpty());
         assertTrue(has(FlowValidator.groups(List.of(new ProblemGroup("g1", "A", List.of("1", "2"), GroupOrigin.USER),
                 new ProblemGroup("g2", "a", List.of("2"), GroupOrigin.USER)), ps), "groups[1]"));
         assertTrue(has(FlowValidator.groups(List.of(new ProblemGroup("g1", " ", List.of("1", "2"), GroupOrigin.USER)), ps), "groups[0].name"));

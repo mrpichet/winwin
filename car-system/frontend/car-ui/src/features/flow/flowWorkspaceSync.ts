@@ -5,12 +5,15 @@ import {
   type WorkspaceSummaryDto,
 } from '../../api/flowWorkspaceApi';
 import { readStorageJson, writeStorageJson } from '../../lib/storage';
+import { errorMessage } from '../../api/errors';
 import { FLOW_STORAGE_KEYS } from './flowConstants';
+import { emitAutoSaveStatus } from './useAutoSave';
 import { subscribeWorkspaceChanged } from './workspaceSyncBus';
 import type { CarLevel } from '../../api/types';
 import {
   isAnalysisTechnique,
   loadSelectedTechniques,
+  normalizeSelectedTechniques,
   saveSelectedTechniques,
 } from './analysisTechniques';
 import {
@@ -101,6 +104,7 @@ export function hydrateWorkspaceSummaries(
           summary.processCode && VALID_PROCESSES.has(summary.processCode)
             ? (summary.processCode as ProcessType)
             : existingMeta.process,
+        product: summary.product ?? existingMeta.product ?? '',
         periodFrom: summary.periodFrom ?? existingMeta.periodFrom,
         periodTo: summary.periodTo ?? existingMeta.periodTo,
         singleProblemCategory: summary.singleProblemCategory ?? existingMeta.singleProblemCategory,
@@ -113,6 +117,8 @@ export function hydrateWorkspaceSummaries(
           productProjectName: existingCarInfo?.productProjectName ?? '',
           carTopic: existingCarInfo?.carTopic ?? '',
           issueId: existingCarInfo?.issueId ?? '',
+          approvedBy: existingCarInfo?.approvedBy ?? '',
+          approvedDate: existingCarInfo?.approvedDate ?? '',
           meetingDate: summary.carMeetingDate,
           attendeesCount: existingCarInfo?.attendeesCount ?? '',
           durationMinutes: existingCarInfo?.durationMinutes ?? '',
@@ -146,6 +152,7 @@ export function hydrateFlowWorkspace(
     const hasStep1FromServer =
       ws.problemType !== null ||
       ws.processCode !== null ||
+      ws.product !== null ||
       ws.periodFrom !== null ||
       ws.periodTo !== null ||
       ws.singleProblemName !== null ||
@@ -161,6 +168,7 @@ export function hydrateFlowWorkspace(
               : defaults.problemType,
         process:
           ws.processCode && VALID_PROCESSES.has(ws.processCode) ? (ws.processCode as ProcessType) : null,
+        product: ws.product ?? '',
         selectedProjects: [...projectCodes],
         periodFrom: ws.periodFrom ?? '',
         periodTo: ws.periodTo ?? '',
@@ -172,19 +180,25 @@ export function hydrateFlowWorkspace(
       });
     }
 
-    if (ws.selectedTechniques.length > 0) {
-      saveSelectedTechniques(
-        flowId,
-        ws.selectedTechniques.filter((t) => isAnalysisTechnique(t)),
-      );
-    }
+    saveSelectedTechniques(flowId, normalizeSelectedTechniques(ws.selectedTechniques));
 
     if (ws.primaryTechnique && isAnalysisTechnique(ws.primaryTechnique)) {
       savePrimaryTechnique(flowId, ws.primaryTechnique);
     }
 
     if (Object.keys(ws.step4FmeaScores).length > 0) {
-      saveFmeaScores(flowId, ws.step4FmeaScores);
+      const normalizedScores = Object.fromEntries(
+        Object.entries(ws.step4FmeaScores).map(([k, v]) => [
+          k,
+          {
+            severity: v.severity,
+            occurrence: v.occurrence,
+            detection: v.detection,
+            processActivity: v.processActivity ?? '',
+          },
+        ]),
+      );
+      saveFmeaScores(flowId, normalizedScores);
     }
 
     if (Object.keys(ws.step4PickAssignments).length > 0) {
@@ -202,6 +216,8 @@ export function hydrateFlowWorkspace(
         productProjectName: ws.carInfo.productProjectName,
         carTopic: ws.carInfo.carTopic,
         issueId: ws.carInfo.issueId,
+        approvedBy: ws.carInfo.approvedBy ?? '',
+        approvedDate: ws.carInfo.approvedDate ?? '',
         meetingDate: ws.carInfo.meetingDate,
         attendeesCount: ws.carInfo.attendeesCount !== null ? String(ws.carInfo.attendeesCount) : '',
         durationMinutes: ws.carInfo.durationMinutes !== null ? String(ws.carInfo.durationMinutes) : '',
@@ -281,7 +297,13 @@ export function hydrateFlowWorkspace(
     }
 
     if (ws.step6FmeaRows.length > 0) {
-      writeStorageJson(`${FLOW_STORAGE_KEYS.step6Fmea}${flowId}`, ws.step6FmeaRows);
+      writeStorageJson(
+        `${FLOW_STORAGE_KEYS.step6Fmea}${flowId}`,
+        ws.step6FmeaRows.map((r) => ({
+          ...r,
+          processActivity: r.processActivity ?? '',
+        })),
+      );
     }
 
     if (Array.isArray(ws.actionProposals) && ws.actionProposals.length > 0) {
@@ -322,6 +344,8 @@ export function collectFlowWorkspacePayload(
         productProjectName: rawCarInfo.productProjectName,
         carTopic: rawCarInfo.carTopic,
         issueId: rawCarInfo.issueId,
+        approvedBy: rawCarInfo.approvedBy ?? '',
+        approvedDate: rawCarInfo.approvedDate ?? '',
         meetingDate: rawCarInfo.meetingDate,
         attendeesCount: parseIntOrNull(rawCarInfo.attendeesCount),
         durationMinutes: parseIntOrNull(rawCarInfo.durationMinutes),
@@ -400,6 +424,7 @@ export function collectFlowWorkspacePayload(
       id: r.id,
       groupId: r.groupId ?? null,
       processStep: r.processStep,
+      processActivity: r.processActivity ?? '',
       failureMode: r.failureMode,
       effect: r.effect,
       severity: r.severity,
@@ -416,6 +441,7 @@ export function collectFlowWorkspacePayload(
     categoryType,
     problemType: step1.problemType,
     processCode: step1.process,
+    product: (step1.product ?? '').trim() || null,
     periodFrom: step1.periodFrom || null,
     periodTo: step1.periodTo || null,
     singleProblemName: step1.singleProblemName || null,
@@ -451,10 +477,24 @@ export async function flushWorkspaceSync(
     pendingTimers.delete(flowId);
   }
   const payload = collectFlowWorkspacePayload(flowId, level, projectCodes);
+  emitAutoSaveStatus({ status: 'saving', lastSavedAt: null, error: null });
   try {
     await saveFlowWorkspace(flowId, payload);
-  } catch {
-    // Keep local cache intact; next save will retry
+    const savedAt = new Date().toLocaleTimeString('th-TH', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    emitAutoSaveStatus({ status: 'saved', lastSavedAt: savedAt, error: null });
+  } catch (reason) {
+    emitAutoSaveStatus({
+      status: 'error',
+      lastSavedAt: null,
+      error: errorMessage(reason),
+      retry: () => {
+        void flushWorkspaceSync(flowId, level, projectCodes);
+      },
+    });
   }
 }
 
@@ -473,7 +513,7 @@ export function notifyWorkspaceChanged(flowId: string): void {
   const timer = window.setTimeout(() => {
     pendingTimers.delete(flowId);
     void flushWorkspaceSync(flowId, ctx.level, ctx.projectCodes);
-  }, 400);
+  }, 550);
   pendingTimers.set(flowId, timer);
 }
 

@@ -1,4 +1,8 @@
-import { ANALYSIS_TECHNIQUES, type AnalysisTechnique } from '../analysisTechniques';
+import {
+  normalizeSelectedTechniques,
+  OPTIONAL_ANALYSIS_TECHNIQUES,
+  type AnalysisTechnique,
+} from '../analysisTechniques';
 
 export interface TechniqueSelectorProps {
   selected: readonly AnalysisTechnique[];
@@ -8,16 +12,19 @@ export interface TechniqueSelectorProps {
 }
 
 /**
- * ตัวเลือกเทคนิควิเคราะห์แบบเลือกได้หลายรายการ (Checkbox Cards) สำหรับขั้นที่ 1.
+ * ตัวเลือกเทคนิควิเคราะห์เพิ่มเติม (Checkbox Cards) สำหรับหน้ากำหนดขอบเขตและปัญหา.
+ * FMEA ถูกเปิดใช้งานให้อัตโนมัติเสมอโดยไม่ต้องเลือก/ยกเลิก.
  * @param props รายการที่เลือก, callback เปลี่ยนค่า, ข้อความผิดพลาด และสถานะปิดการใช้งาน
  * @returns JSX
  */
 export function TechniqueSelector({ selected, onChange, error, disabled = false }: TechniqueSelectorProps) {
+  const normalized = normalizeSelectedTechniques(selected);
+
   const toggle = (id: AnalysisTechnique) => {
-    if (selected.includes(id)) {
-      onChange(selected.filter((item) => item !== id));
+    if (normalized.includes(id)) {
+      onChange(normalizeSelectedTechniques(normalized.filter((item) => item !== id)));
     } else {
-      onChange([...selected, id]);
+      onChange(normalizeSelectedTechniques([...normalized, id]));
     }
   };
 
@@ -29,10 +36,16 @@ export function TechniqueSelector({ selected, onChange, error, disabled = false 
       aria-invalid={error ? true : undefined}
       data-testid="technique-selector"
     >
-      <legend>เทคนิควิเคราะห์ (ขั้นที่ 4) — เลือกได้มากกว่า 1 เทคนิค *</legend>
+      <legend>เทคนิควิเคราะห์เพิ่มเติม — เลือกได้มากกว่า 1 เทคนิค (ไม่บังคับ)</legend>
+      <div className="technique-mandatory-note" data-testid="technique-mandatory-fmea">
+        <span className="pill pill-system">FMEA (ระบบเลือกให้อัตโนมัติ)</span>
+        <span className="technique-card-desc">
+          Failure Mode and Effects Analysis / RPN — แสดงเป็นลำดับแรกในหน้าคำนวณวิเคราะห์เสมอ
+        </span>
+      </div>
       <div className="technique-card-grid">
-        {ANALYSIS_TECHNIQUES.map((option) => {
-          const checked = selected.includes(option.id);
+        {OPTIONAL_ANALYSIS_TECHNIQUES.map((option) => {
+          const checked = normalized.includes(option.id);
           return (
             <label
               key={option.id}

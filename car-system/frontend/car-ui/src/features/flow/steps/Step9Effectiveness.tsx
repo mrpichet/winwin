@@ -59,7 +59,7 @@ export function Step9Effectiveness({ flow, onSaved, onBack }: StepProps) {
   // Step 3: render
   return (
     <section className="flow-step" aria-labelledby="step9-h" data-testid="step9">
-      <h2 id="step9-h">ขั้นที่ 8: ตรวจประสิทธิผล</h2>
+      <h2 id="step9-h">ตรวจประสิทธิผล</h2>
       <StepErrors errors={errors} keys={['measures', 'checkedOn', 'step']} />
       <fieldset disabled={!flow.canEdit} className="stack">
         {!eff?.measures.length && rows.some((row) => row.before !== '') && (

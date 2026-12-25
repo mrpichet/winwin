@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { ConfirmDialog } from '../../../../components/ConfirmDialog';
+import { reorderList } from '../../../../lib/listUtils';
 import { FishboneListView } from './FishboneListView';
 import {
   type FishboneBranch,
@@ -49,6 +51,10 @@ export function FishboneDiagramSection({
   const [viewMode, setViewMode] = useState<'diagram' | 'list'>('diagram');
   const [editingCauseId, setEditingCauseId] = useState<string | null>(null);
   const [addBranchByGroup, setAddBranchByGroup] = useState<Record<string, string>>({});
+  const [pendingDeleteBranch, setPendingDeleteBranch] = useState<{
+    groupId: string;
+    branch: FishboneBranch;
+  } | null>(null);
 
   const updateDiagram = (groupId: string, updater: (d: FishboneDiagramState) => FishboneDiagramState) => {
     const current = diagrams[groupId];
@@ -73,17 +79,19 @@ export function FishboneDiagramSection({
     });
   };
 
-  const deleteMainBranch = (groupId: string, branch: FishboneBranch) => {
-    if (branch.causes.length > 0) {
-      const ok = window.confirm(
-        `ลบก้าง "${branch.label}" พร้อมสาเหตุย่อย ${String(branch.causes.length)} รายการหรือไม่?`,
-      );
-      if (!ok) return;
-    }
+  const removeBranchNow = (groupId: string, branchId: string) => {
     updateDiagram(groupId, (d) => ({
       ...d,
-      branches: d.branches.filter((b) => b.id !== branch.id),
+      branches: d.branches.filter((b) => b.id !== branchId),
     }));
+  };
+
+  const deleteMainBranch = (groupId: string, branch: FishboneBranch) => {
+    if (branch.causes.length > 0) {
+      setPendingDeleteBranch({ groupId, branch });
+      return;
+    }
+    removeBranchNow(groupId, branch.id);
   };
 
   const addSubCause = (groupId: string, branchId: string) => {
@@ -135,6 +143,15 @@ export function FishboneDiagramSection({
       ),
     }));
     if (editingCauseId === causeId) setEditingCauseId(null);
+  };
+
+  const reorderSubCauses = (groupId: string, branchId: string, fromIndex: number, toIndex: number) => {
+    updateDiagram(groupId, (d) => ({
+      ...d,
+      branches: d.branches.map((b) =>
+        b.id === branchId ? { ...b, causes: reorderList(b.causes, fromIndex, toIndex) } : b,
+      ),
+    }));
   };
 
   const renameBranch = (groupId: string, branchId: string, label: string) => {
@@ -560,6 +577,9 @@ export function FishboneDiagramSection({
                     onDeleteSubCause={(branchId, causeId) => {
                       deleteSubCause(cat.groupId, branchId, causeId);
                     }}
+                    onReorderSubCauses={(branchId, fromIdx, toIdx) => {
+                      reorderSubCauses(cat.groupId, branchId, fromIdx, toIdx);
+                    }}
                   />
                 )}
               </>
@@ -567,6 +587,31 @@ export function FishboneDiagramSection({
           </div>
         );
       })}
+
+      <ConfirmDialog
+        open={pendingDeleteBranch !== null}
+        title="ยืนยันการลบก้างหลัก"
+        tone="danger"
+        confirmText="ลบก้าง"
+        cancelText="ยกเลิก"
+        onCancel={() => {
+          setPendingDeleteBranch(null);
+        }}
+        onConfirm={() => {
+          if (pendingDeleteBranch) {
+            removeBranchNow(pendingDeleteBranch.groupId, pendingDeleteBranch.branch.id);
+            setPendingDeleteBranch(null);
+          }
+        }}
+      >
+        {pendingDeleteBranch && (
+          <p className="dialog-lead">
+            ต้องการลบก้าง <strong>“{pendingDeleteBranch.branch.label}”</strong> พร้อมสาเหตุย่อยจำนวน{' '}
+            <strong>{pendingDeleteBranch.branch.causes.length}</strong> รายการหรือไม่?
+            <span className="dialog-subnote">การดำเนินการนี้จะลบสาเหตุย่อยทั้งหมดภายในก้างนี้</span>
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

@@ -61,6 +61,7 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
                     head.categoryType,
                     head.problemType,
                     head.processCode,
+                    head.product,
                     formatDate(head.periodFrom),
                     formatDate(head.periodTo),
                     head.singleProblemCategory,
@@ -76,16 +77,16 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
         FlowHead head = heads.findById(flowId).orElse(null);
         if (head == null) return FlowWorkspace.empty();
 
-        List<String> selectedTechniques = select(
+        List<String> selectedTechniques = ensureFmeaFirst(select(
                 "select e from JpaFlowSelectedTechnique e where e.id.flowId = :id order by e.position",
                 FlowSelectedTechnique.class, flowId)
-                .stream().map(e -> e.id.key).toList();
+                .stream().map(e -> e.id.key).toList());
 
         Map<String, Step4FmeaScore> step4Fmea = new LinkedHashMap<>();
         for (FlowStep4Fmea row : select(
                 "select e from JpaFlowStep4Fmea e where e.id.flowId = :id",
                 FlowStep4Fmea.class, flowId)) {
-            step4Fmea.put(row.id.key, new Step4FmeaScore(row.severity, row.occurrence, row.detection));
+            step4Fmea.put(row.id.key, new Step4FmeaScore(row.severity, row.occurrence, row.detection, safe(row.processActivity)));
         }
 
         Map<String, String> step4Pick = new LinkedHashMap<>();
@@ -101,12 +102,14 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
                 .stream().map(e -> new TeamMember(e.id.key, e.memberName, e.memberRole)).toList();
 
         CarInformation carInfo = (head.carProductProjectName != null || head.carTopic != null || head.issueId != null
-                || head.carMeetingDate != null || head.meetingAttendees != null || head.meetingDurationMinutes != null
-                || !members.isEmpty())
+                || head.approvedBy != null || head.approvedDate != null || head.carMeetingDate != null
+                || head.meetingAttendees != null || head.meetingDurationMinutes != null || !members.isEmpty())
                 ? new CarInformation(
                 safe(head.carProductProjectName),
                 safe(head.carTopic),
                 safe(head.issueId),
+                safe(head.approvedBy),
+                formatDate(head.approvedDate) == null ? "" : formatDate(head.approvedDate),
                 formatDate(head.carMeetingDate) == null ? "" : formatDate(head.carMeetingDate),
                 head.meetingAttendees,
                 head.meetingDurationMinutes,
@@ -139,6 +142,7 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
                         e.id.key,
                         e.groupId,
                         e.processStep,
+                        safe(e.processActivity),
                         e.failureMode,
                         e.effect,
                         e.severity,
@@ -160,6 +164,7 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
                 head.categoryType,
                 head.problemType,
                 head.processCode,
+                head.product,
                 formatDate(head.periodFrom),
                 formatDate(head.periodTo),
                 head.singleProblemName,
@@ -188,6 +193,7 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
         head.categoryType = blankToNull(workspace.categoryType());
         head.problemType = blankToNull(workspace.problemType());
         head.processCode = blankToNull(workspace.processCode());
+        head.product = blankToNull(workspace.product());
         head.periodFrom = parseDate(workspace.periodFrom());
         head.periodTo = parseDate(workspace.periodTo());
         head.singleProblemName = blankToNull(workspace.singleProblemName());
@@ -201,6 +207,8 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
             head.carProductProjectName = blankToNull(carInfo.productProjectName());
             head.carTopic = blankToNull(carInfo.carTopic());
             head.issueId = blankToNull(carInfo.issueId());
+            head.approvedBy = blankToNull(carInfo.approvedBy());
+            head.approvedDate = parseDate(carInfo.approvedDate());
             head.carMeetingDate = parseDate(carInfo.meetingDate());
             head.meetingAttendees = carInfo.attendeesCount();
             head.meetingDurationMinutes = carInfo.durationMinutes();
@@ -208,6 +216,8 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
             head.carProductProjectName = null;
             head.carTopic = null;
             head.issueId = null;
+            head.approvedBy = null;
+            head.approvedDate = null;
             head.carMeetingDate = null;
             head.meetingAttendees = null;
             head.meetingDurationMinutes = null;
@@ -222,12 +232,9 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
         // Replace relational child tables cleanly (preserve flow_action_proposal unless explicitly supplied)
         deleteWorkspaceChildren(flowId, workspace.actionProposals() != null && !workspace.actionProposals().isEmpty());
 
-        if (workspace.selectedTechniques() != null) {
-            int pos = 0;
-            for (String tech : workspace.selectedTechniques().stream().distinct().toList()) {
-                if (tech == null || tech.isBlank()) continue;
-                entityManager.persist(new FlowSelectedTechnique(flowId, tech, pos++));
-            }
+        int techPos = 0;
+        for (String tech : ensureFmeaFirst(workspace.selectedTechniques())) {
+            entityManager.persist(new FlowSelectedTechnique(flowId, tech, techPos++));
         }
 
         if (workspace.step4FmeaScores() != null) {
@@ -239,6 +246,7 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
                 row.occurrence = entry.getValue().occurrence();
                 row.detection = entry.getValue().detection();
                 row.rpn = entry.getValue().rpn();
+                row.processActivity = blankToNull(entry.getValue().processActivity());
                 entityManager.persist(row);
             }
         }
@@ -352,6 +360,7 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
                 row.position = pos++;
                 row.groupId = blankToNull(item.groupId());
                 row.processStep = safe(item.processStep());
+                row.processActivity = blankToNull(item.processActivity());
                 row.failureMode = safe(item.failureMode());
                 row.effect = safe(item.effect());
                 row.severity = item.severity();
@@ -556,6 +565,20 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
 
     private <T> List<T> select(String query, Class<T> type, String flowId) {
         return entityManager.createQuery(query, type).setParameter("id", flowId).getResultList();
+    }
+
+    private static List<String> ensureFmeaFirst(List<String> techniques) {
+        List<String> result = new ArrayList<>();
+        result.add("FMEA");
+        if (techniques != null) {
+            for (String tech : techniques) {
+                if (tech == null || tech.isBlank() || "FMEA".equals(tech) || result.contains(tech)) {
+                    continue;
+                }
+                result.add(tech);
+            }
+        }
+        return List.copyOf(result);
     }
 
     private static String safe(String value) {

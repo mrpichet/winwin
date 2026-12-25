@@ -11,6 +11,8 @@ export interface StepProps {
   flow: FlowDetail;
   /** เรียกเมื่อบันทึกสำเร็จ; next = ไปขั้นถัดไป */
   onSaved: (flow: FlowDetail, next: boolean) => void;
+  /** เรียกเมื่อ Auto-Save สำเร็จ (อัปเดต state โดยไม่ remount หน้าและไม่ขึ้น toast) */
+  onAutoSaved?: (flow: FlowDetail) => void;
   /** ไปขั้นถัดไปโดยไม่บันทึก (ใช้เมื่อข้อมูลไม่เปลี่ยน) */
   onNext: () => void;
   /** ย้อนกลับ */
@@ -102,7 +104,7 @@ export function StepNav({
   busy,
   canEdit,
   onBack,
-  primaryLabel = 'บันทึกและไปขั้นถัดไป',
+  primaryLabel = 'ขั้นตอนต่อไป',
   onPrimary,
   extra,
 }: {

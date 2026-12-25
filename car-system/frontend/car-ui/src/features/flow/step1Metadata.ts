@@ -9,6 +9,7 @@ export type ProblemType = 'SINGLE_PROBLEM' | 'PROBLEM_COLLECTION';
 export interface Step1Metadata {
   problemType: ProblemType;
   process: ProcessType | null;
+  product?: string;
   selectedProjects: string[];
   periodFrom: string;
   periodTo: string;
@@ -29,6 +30,7 @@ export function defaultStep1Metadata(level: CarLevel, projectCodes: readonly str
   return {
     problemType: level === 'ORGANIZATION' ? 'PROBLEM_COLLECTION' : 'SINGLE_PROBLEM',
     process: null,
+    product: '',
     selectedProjects: [...projectCodes],
     periodFrom: '',
     periodTo: '',
@@ -52,6 +54,7 @@ export function loadStep1Metadata(flowId: string, level: CarLevel, fallbackProje
         : defaults.problemType;
   const process: ProcessType | null =
     typeof rec.process === 'string' && VALID_PROCESSES.has(rec.process) ? (rec.process as ProcessType) : null;
+  const product = typeof rec.product === 'string' ? rec.product : '';
   const selectedProjects = Array.isArray(rec.selectedProjects)
     ? rec.selectedProjects.filter((item): item is string => typeof item === 'string')
     : defaults.selectedProjects;
@@ -64,6 +67,7 @@ export function loadStep1Metadata(flowId: string, level: CarLevel, fallbackProje
   return {
     problemType,
     process,
+    product,
     selectedProjects,
     periodFrom,
     periodTo,

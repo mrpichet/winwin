@@ -106,7 +106,7 @@ describe('Step1Scope (Organization vs Project separation)', () => {
     // โหมด Single Problem: ซ่อน TechniqueSelector และแสดงช่องกรอกรายละเอียดปัญหาเดี่ยวแทน
     expect(screen.getByTestId('single-problem-section')).toBeDefined();
     expect(screen.queryByTestId('technique-selector')).toBeNull();
-    expect(screen.getByTestId('step-next').textContent).toContain('ไปวิเคราะห์สาเหตุราก');
+    expect(screen.getByTestId('step-next').textContent).toBe('ขั้นตอนต่อไป');
 
     // สลับไป Problem Collection → ซ่อนช่องปัญหาเดี่ยวและแสดง TechniqueSelector
     fireEvent.click(collCb);
@@ -161,6 +161,7 @@ describe('Step1Scope (Organization vs Project separation)', () => {
     fireEvent.change(screen.getByTestId('period-from'), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByTestId('period-to'), { target: { value: '2026-03-31' } });
     fireEvent.change(screen.getByTestId('process-select'), { target: { value: 'WIP-SE' } });
+    fireEvent.click(screen.getByTestId('technique-PARETO'));
     fireEvent.click(screen.getByTestId('step-next'));
 
     await waitFor(() => {

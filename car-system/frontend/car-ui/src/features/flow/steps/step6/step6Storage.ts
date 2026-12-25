@@ -498,11 +498,19 @@ export function applyStep4ScoresToFmeaRows(
     const groupId = resolveRowGroupId(flow, row);
     const entry = groupId ? step4Scores[groupId] : undefined;
     if (!entry) return groupId ? { ...row, groupId } : row;
-    const hasAny = entry.severity !== null || entry.occurrence !== null || entry.detection !== null;
+    const hasAny =
+      entry.severity !== null ||
+      entry.occurrence !== null ||
+      entry.detection !== null ||
+      Boolean(entry.processActivity && entry.processActivity.trim() !== '');
     if (hasAny) synced = true;
     return {
       ...row,
       groupId,
+      processActivity:
+        entry.processActivity !== undefined && entry.processActivity !== ''
+          ? entry.processActivity
+          : (row.processActivity ?? ''),
       severity: entry.severity ?? row.severity,
       occurrence: entry.occurrence ?? row.occurrence,
       detection: entry.detection ?? row.detection,
@@ -523,16 +531,19 @@ export function syncFmeaRowsToStep4(flow: FlowDetail, rows: readonly FmeaTableRo
     const s = row.severity >= 1 ? row.severity : null;
     const o = row.occurrence >= 1 ? row.occurrence : null;
     const d = row.detection >= 1 ? row.detection : null;
+    const activity = row.processActivity ?? '';
     if (
       !prev ||
       prev.severity !== s ||
       prev.occurrence !== o ||
-      prev.detection !== d
+      prev.detection !== d ||
+      (prev.processActivity ?? '') !== activity
     ) {
       next[groupId] = {
         severity: s,
         occurrence: o,
         detection: d,
+        processActivity: activity,
       };
       changed = true;
     }
@@ -557,6 +568,7 @@ export function createFmeaRowsFromItems(flow: FlowDetail, items: readonly RootCa
       id: it?.id ? `${it.id}-${cat.groupId}` : `fmea-${cat.groupId}-${String(idx + 1)}`,
       groupId: cat.groupId,
       processStep: cat.name,
+      processActivity: '',
       failureMode: !rawFailureMode || isCombinedFailureMode ? cat.name : rawFailureMode,
       effect: it?.effect ?? '',
       severity: it?.severity ?? 5,
@@ -593,6 +605,7 @@ export function loadFmeaRows(flow: FlowDetail, fallbackItems: readonly RootCause
             id: `fmea-sync-${cat.groupId}`,
             groupId: cat.groupId,
             processStep: cat.name,
+            processActivity: entry?.processActivity ?? '',
             failureMode: '',
             effect: '',
             severity: entry?.severity ?? 5,
@@ -762,6 +775,8 @@ export function defaultCarInformation(flow: FlowDetail): CarInformationState {
     productProjectName: projectDisplay,
     carTopic: '',
     issueId: '',
+    approvedBy: '',
+    approvedDate: '',
     meetingDate: '',
     attendeesCount: '',
     durationMinutes: '',
@@ -781,6 +796,8 @@ export function loadCarInformation(flow: FlowDetail): CarInformationState {
           : defaults.productProjectName,
       carTopic: typeof rec.carTopic === 'string' ? rec.carTopic : '',
       issueId: typeof rec.issueId === 'string' ? rec.issueId : '',
+      approvedBy: typeof rec.approvedBy === 'string' ? rec.approvedBy : '',
+      approvedDate: typeof rec.approvedDate === 'string' ? rec.approvedDate : '',
       meetingDate: typeof rec.meetingDate === 'string' ? rec.meetingDate : '',
       attendeesCount: typeof rec.attendeesCount === 'string' ? rec.attendeesCount : '',
       durationMinutes: typeof rec.durationMinutes === 'string' ? rec.durationMinutes : '',

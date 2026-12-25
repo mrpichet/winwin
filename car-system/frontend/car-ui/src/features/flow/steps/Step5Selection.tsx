@@ -1,10 +1,12 @@
-import { useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { saveSelection } from '../../../api/flowApi';
 import type { CategoryScore } from '../../../api/flowTypes';
 import { formatNumber } from '../../../lib/format';
+import { reorderList } from '../../../lib/listUtils';
 import { getTechniqueOption, type AnalysisTechnique } from '../analysisTechniques';
-import { validateSelection } from '../flowValidation';
+import { hasErrors, validateSelection } from '../flowValidation';
 import { StepErrors, StepNav, useStepSave, type StepProps } from '../stepKit';
+import { useAutoSave } from '../useAutoSave';
 import {
   loadFmeaScores,
   loadPickAssignments,
@@ -85,7 +87,7 @@ function rankScoresByTechnique(
  * @param props ข้อมูลขั้นและเทคนิคหลักที่เลือกในขั้นที่ 4
  * @returns JSX
  */
-export function Step5Selection({ flow, primaryTechnique: propPrimary, onSaved, onBack }: Step5SelectionProps) {
+export function Step5Selection({ flow, primaryTechnique: propPrimary, onSaved, onAutoSaved, onBack }: Step5SelectionProps) {
   const activeTechnique = propPrimary !== undefined ? propPrimary : loadPrimaryTechnique(flow.id);
   const rawScores = flow.analysis?.scores ?? [];
   const { ranked: scores, metricLabel, metricValue } = useMemo(
@@ -110,25 +112,48 @@ export function Step5Selection({ flow, primaryTechnique: propPrimary, onSaved, o
   const [reason, setReason] = useState<string>(flow.selection?.reason ?? '');
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const versionRef = useRef(flow.version);
+  useEffect(() => {
+    versionRef.current = flow.version;
+  }, [flow.version]);
   const { busy, errors, run } = useStepSave();
 
   const differs = !(groupIds.length === 1 && groupIds[0] === recommended);
 
+  const autoSave = useAutoSave<{ groupIds: string[]; reason: string }>({
+    enabled: flow.canEdit,
+    debounceMs: 600,
+    onSave: async (payload) => {
+      const payloadDiffers = !(payload.groupIds.length === 1 && payload.groupIds[0] === recommended);
+      const r = payloadDiffers ? payload.reason.trim() : '';
+      if (hasErrors(validateSelection(payload.groupIds, r, recommended))) return;
+      const saved = await saveSelection(flow.id, versionRef.current, payload.groupIds, r || null);
+      versionRef.current = saved.version;
+      onAutoSaved?.(saved);
+    },
+  });
+
   const toggle = (id: string, checked: boolean) => {
-    setGroupIds((current) => (checked ? [...current, id] : current.filter((value) => value !== id)));
+    setGroupIds((current) => {
+      const next = checked ? [...current, id] : current.filter((value) => value !== id);
+      autoSave.saveNow({ groupIds: next, reason });
+      return next;
+    });
   };
 
   const removeFromPriority = (id: string) => {
-    setGroupIds((current) => current.filter((value) => value !== id));
+    setGroupIds((current) => {
+      const next = current.filter((value) => value !== id);
+      autoSave.saveNow({ groupIds: next, reason });
+      return next;
+    });
   };
 
   const reorder = (fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
     setGroupIds((current) => {
-      if (fromIndex >= current.length || toIndex >= current.length) return current;
-      const next = [...current];
-      const [moved] = next.splice(fromIndex, 1);
-      if (moved !== undefined) next.splice(toIndex, 0, moved);
+      const next = reorderList(current, fromIndex, toIndex);
+      if (next !== current) autoSave.saveNow({ groupIds: next, reason });
       return next;
     });
   };
@@ -165,16 +190,25 @@ export function Step5Selection({ flow, primaryTechnique: propPrimary, onSaved, o
   };
 
   const submit = async () => {
+    await autoSave.flush();
     const r = differs ? reason.trim() : '';
     const saved = await run(validateSelection(groupIds, r, recommended), () =>
-      saveSelection(flow.id, flow.version, groupIds, r || null),
+      saveSelection(flow.id, versionRef.current, groupIds, r || null),
     );
-    if (saved) onSaved(saved, true);
+    if (saved) {
+      versionRef.current = saved.version;
+      onSaved(saved, true);
+    }
+  };
+
+  const handleBack = async () => {
+    await autoSave.flush();
+    onBack();
   };
 
   return (
     <section className="flow-step" aria-labelledby="step5-h" data-testid="step5">
-      <h2 id="step5-h">ขั้นที่ 5: เลือกปัญหาที่จะแก้</h2>
+      <h2 id="step5-h">ขั้นตอนที่ 1.4 : เลือกปัญหาที่จะแก้ (Select Problems)</h2>
 
       {activeTechnique && (
         <p className="banner" data-testid="step5-primary-technique">
@@ -331,7 +365,9 @@ export function Step5Selection({ flow, primaryTechnique: propPrimary, onSaved, o
               aria-describedby={errors.reason ? 'reason-err' : undefined}
               value={reason}
               onChange={(e) => {
-                setReason(e.target.value);
+                const nextReason = e.target.value;
+                setReason(nextReason);
+                autoSave.scheduleDebounced({ groupIds, reason: nextReason });
               }}
             />
             {errors.reason && (
@@ -343,7 +379,7 @@ export function Step5Selection({ flow, primaryTechnique: propPrimary, onSaved, o
         )}
       </fieldset>
 
-      <StepNav step={5} busy={busy} canEdit={flow.canEdit} onBack={onBack} onPrimary={() => { void submit(); }} />
+      <StepNav step={5} busy={busy} canEdit={flow.canEdit} onBack={() => { void handleBack(); }} onPrimary={() => { void submit(); }} />
     </section>
   );
 }

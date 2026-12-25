@@ -49,7 +49,7 @@ export function Step8Actions({ flow, onSaved, onBack }: StepProps) {
   // Step 3: render
   return (
     <section className="flow-step" aria-labelledby="step8-h" data-testid="step8">
-      <h2 id="step8-h">ขั้นที่ 7: มาตรการแก้ไข</h2>
+      <h2 id="step8-h">มาตรการแก้ไข</h2>
       <StepErrors errors={errors} keys={['actions', 'confirm', 'step']} />
       <fieldset disabled={!flow.canEdit} className="stack">
         <ol className="stack">

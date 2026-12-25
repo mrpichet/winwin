@@ -9,15 +9,15 @@ export interface WorkflowPhase {
 }
 
 export const WORKFLOW_PHASES: readonly WorkflowPhase[] = [
-  { id: 'select-problem', title: 'Select Problem', stepRange: [1, 4] },
-  { id: 'select-root-cause', title: 'Select Root Cause', stepRange: [5, 6] },
+  { id: 'select-problem', title: 'Select Problems', stepRange: [1, 5] },
+  { id: 'select-root-cause', title: 'Analyze Root Cause & Propose Action Proposals', stepRange: [6, 6] },
   { id: 'select-solution', title: 'Select Solution', stepRange: [7, 8] },
 ] as const;
 
-/** เฟสแบบกระชับ 4 ขั้นสำหรับ Project CAR โหมด Single Problem (ข้ามขั้น 2–5 อัตโนมัติ) */
+/** เฟสแบบกระชับ 4 ขั้นสำหรับ Project CAR โหมด Single Problem (ข้ามขั้น 1.1–1.4 อัตโนมัติ) */
 export const SINGLE_PROBLEM_PHASES: readonly WorkflowPhase[] = [
-  { id: 'select-problem', title: 'Select Problem', stepRange: [1, 1] },
-  { id: 'select-root-cause', title: 'Select Root Cause', stepRange: [6, 6] },
+  { id: 'select-problem', title: 'Select Problems', stepRange: [1, 1] },
+  { id: 'select-root-cause', title: 'Analyze Root Cause & Propose Action Proposals', stepRange: [6, 6] },
   { id: 'select-solution', title: 'Select Solution', stepRange: [7, 8] },
 ] as const;
 

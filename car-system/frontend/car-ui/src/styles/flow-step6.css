@@ -303,6 +303,17 @@
   padding: 0;
 }
 
+.technique-mandatory-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
 .technique-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -397,6 +408,20 @@
   min-width: 0;
 }
 
+.car-info-collapsible {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.car-info-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  background: var(--surface);
+}
+
 .car-info-section-head {
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--divider);
@@ -429,6 +454,12 @@
   gap: var(--space-3);
 }
 
+.car-info-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
 .car-info-grid-4 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -451,6 +482,7 @@
 
 @media (max-width: 600px) {
   .car-info-grid-2,
+  .car-info-grid-3,
   .car-info-grid-4 {
     grid-template-columns: 1fr;
   }
@@ -1187,12 +1219,12 @@ textarea.five-whys-answer-input:focus {
 
 .fmea-grouped-table {
   width: 100%;
-  min-width: 106rem;
+  min-width: 116rem;
   border-collapse: collapse;
 }
 
 .fmea-grouped-table-compact {
-  min-width: 72rem;
+  min-width: 82rem;
 }
 
 /* ---------- Step 6: CAR Summary Detail Table (Fishbone & 5 Whys) ---------- */
@@ -1494,3 +1526,29 @@ textarea.fmea-cell-textarea {
   white-space: nowrap;
 }
 
+
+/* ---------- Step 6: Drag-and-Drop Row Reordering ---------- */
+.row-no-with-handle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.row-drag-handle {
+  cursor: grab;
+  color: var(--text-muted);
+  font-weight: 700;
+  letter-spacing: -1px;
+  user-select: none;
+  padding: 0.1rem 0.15rem;
+}
+
+.row-drag-handle:active {
+  cursor: grabbing;
+}
+
+.row-drop-target {
+  outline: 2px dashed var(--primary);
+  outline-offset: -2px;
+  background: var(--info-bg);
+}

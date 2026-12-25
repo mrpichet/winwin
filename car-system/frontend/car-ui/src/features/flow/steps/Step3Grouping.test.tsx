@@ -68,4 +68,30 @@ describe('Step3Grouping redesigned UI', () => {
     fireEvent.click(screen.getByTestId('add-group'));
     expect(screen.getByTestId('metric-total-groups').textContent).toContain('2');
   });
+
+  it('จัดกลุ่มอัตโนมัติตาม Category ที่เหมือนกัน (ไม่สนตัวพิมพ์เล็ก/ใหญ่และช่องว่าง) โดยไม่ทับกลุ่มเดิมที่จัดไว้แล้ว', () => {
+    const base = makeFlow();
+    const flowWithCategories: FlowDetail = {
+      ...base,
+      problems: [
+        { id: 'P1', name: 'A', category: 'Method', projectCode: 'PRJ-A', description: null, frequency: 5, weight: 3 },
+        { id: 'P2', name: 'B', category: ' method ', projectCode: 'PRJ-A', description: null, frequency: 4, weight: 3 },
+        { id: 'P3', name: 'C', category: 'Tooling', projectCode: 'PRJ-B', description: null, frequency: 2, weight: 2 },
+        { id: 'P4', name: 'D', category: '', projectCode: 'PRJ-B', description: null, frequency: 1, weight: 2 },
+      ],
+      groups: [],
+    };
+
+    render(
+      <ToastProvider>
+        <Step3Grouping flow={flowWithCategories} onSaved={vi.fn()} onNext={vi.fn()} onBack={vi.fn()} />
+      </ToastProvider>,
+    );
+
+    // P1 + P2 รวมเป็น 1 กลุ่ม (Method), P3 เป็น 1 กลุ่ม (Tooling), P4 ไม่มี Category อยู่ใน Unassigned
+    expect(screen.getByTestId('metric-total-problems').textContent).toContain('4');
+    expect(screen.getByTestId('metric-total-groups').textContent).toContain('2');
+    expect(screen.getByTestId('metric-unassigned').textContent).toContain('1');
+    expect(screen.getByTestId('unassigned-chip-P4')).toBeDefined();
+  });
 });
