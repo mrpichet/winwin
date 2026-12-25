@@ -137,6 +137,10 @@ export interface FlowWorkspaceDto {
   singleProblemFrequency: number | null;
   selectedTechniques: string[];
   primaryTechnique: string | null;
+  paretoThreshold?: number | null;
+  histogramBinWidth?: number | null;
+  histogramBinMin?: number | null;
+  histogramBinMax?: number | null;
   step4FmeaScores: Record<string, Step4FmeaScoreDto>;
   step4PickAssignments: Record<string, string>;
   carInfo: CarInformationDto | null;

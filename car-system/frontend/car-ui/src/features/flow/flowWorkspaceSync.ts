@@ -30,9 +30,13 @@ import {
 } from './step1Metadata';
 import {
   loadFmeaScores,
+  loadHistogramSettings,
+  loadParetoThreshold,
   loadPickAssignments,
   loadPrimaryTechnique,
   saveFmeaScores,
+  saveHistogramSettings,
+  saveParetoThreshold,
   savePickAssignments,
   savePrimaryTechnique,
   type PickQuadrant,
@@ -186,6 +190,22 @@ export function hydrateFlowWorkspace(
       savePrimaryTechnique(flowId, ws.primaryTechnique);
     }
 
+    if (typeof ws.paretoThreshold === 'number' && Number.isInteger(ws.paretoThreshold) && ws.paretoThreshold >= 1 && ws.paretoThreshold <= 99) {
+      saveParetoThreshold(flowId, ws.paretoThreshold);
+    }
+
+    if (
+      ws.histogramBinWidth !== undefined ||
+      ws.histogramBinMin !== undefined ||
+      ws.histogramBinMax !== undefined
+    ) {
+      saveHistogramSettings(flowId, {
+        binWidth: typeof ws.histogramBinWidth === 'number' && ws.histogramBinWidth > 0 ? ws.histogramBinWidth : null,
+        binMin: typeof ws.histogramBinMin === 'number' && Number.isFinite(ws.histogramBinMin) ? ws.histogramBinMin : null,
+        binMax: typeof ws.histogramBinMax === 'number' && Number.isFinite(ws.histogramBinMax) ? ws.histogramBinMax : null,
+      });
+    }
+
     if (Object.keys(ws.step4FmeaScores).length > 0) {
       const normalizedScores = Object.fromEntries(
         Object.entries(ws.step4FmeaScores).map(([k, v]) => [
@@ -335,6 +355,8 @@ export function collectFlowWorkspacePayload(
   const step1 = loadStep1Metadata(flowId, level, projectCodes);
   const selectedTechniques = loadSelectedTechniques(flowId);
   const primaryTechnique = loadPrimaryTechnique(flowId);
+  const paretoThreshold = loadParetoThreshold(flowId);
+  const histogramSettings = loadHistogramSettings(flowId);
   const step4FmeaScores = loadFmeaScores(flowId);
   const step4PickAssignments = loadPickAssignments(flowId);
 
@@ -450,6 +472,10 @@ export function collectFlowWorkspacePayload(
     singleProblemFrequency: parseIntOrNull(step1.singleProblemFrequency),
     selectedTechniques,
     primaryTechnique,
+    paretoThreshold,
+    histogramBinWidth: histogramSettings.binWidth,
+    histogramBinMin: histogramSettings.binMin,
+    histogramBinMax: histogramSettings.binMax,
     step4FmeaScores,
     step4PickAssignments,
     carInfo,

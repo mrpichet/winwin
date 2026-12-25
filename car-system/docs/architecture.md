@@ -65,9 +65,9 @@ CAR Flow ใช้ลำดับเดียวกัน (ผู้กระท
 
 ## การเก็บข้อมูล
 
-- Spring Data JPA และ Hibernate เป็น persistence หลักบน **SQL Server**; Flyway จัดการ schema migration ตั้งแต่ `V1`–`V16` และ Hibernate ใช้ `ddl-auto=validate` เพื่อยืนยัน mapping
+- Spring Data JPA และ Hibernate เป็น persistence หลักบน **SQL Server**; Flyway จัดการ schema migration ตั้งแต่ `V1`–`V17` และ Hibernate ใช้ `ddl-auto=validate` เพื่อยืนยัน mapping
 - รายชื่อโครงการเก็บที่ตาราง `car_project` (แทนที่ตาราง `car_settings` และลบ `car_user` ออกแล้วใน `V8`–`V9`); Audit Log และ Problem Records เก็บเป็น entity rows
-- CAR Flow และ Workspace (Step 1 / 4 / 6 และ Action Proposal `AP#XX`) ใช้ตาราง relational เต็มรูปแบบ (`V7`–`V16`): `car_flow` (`product` V11, `approved_by` V13, `approved_date` V15), `flow_problem` (`metric_value` V12, `source_file_name` & `source_sheet_name` V16), `problem_group`, `flow_selected_technique`, `flow_step4_fmea` (`process_activity` V14), `flow_step4_pick_chart`, `flow_team_member`, `flow_selected_rc_method`, `flow_fishbone` (ตารางเดียว), `flow_five_whys_step` (แยกรายหมวด), `flow_rc_summary_detail`, `flow_step6_fmea` (`process_activity` V14), และ `flow_action_proposal` (`phase_found`) พร้อม foreign keys และ optimistic version locking
+- CAR Flow และ Workspace (Step 1 / 4 / 6 และ Action Proposal `AP#XX`) ใช้ตาราง relational เต็มรูปแบบ (`V7`–`V17`): `car_flow` (`product` V11, `approved_by` V13, `approved_date` V15, `pareto_threshold` & `histogram_bin_width/min/max` V17), `flow_problem` (`metric_value` V12, `source_file_name` & `source_sheet_name` V16), `problem_group`, `flow_selected_technique`, `flow_step4_fmea` (`process_activity` V14), `flow_step4_pick_chart`, `flow_team_member`, `flow_selected_rc_method`, `flow_fishbone` (ตารางเดียว), `flow_five_whys_step` (แยกรายหมวด), `flow_rc_summary_detail`, `flow_step6_fmea` (`process_activity` V14), และ `flow_action_proposal` (`phase_found`) พร้อม foreign keys และ optimistic version locking
 - `car_snapshot` และ `SnapshotFile` คงไว้เฉพาะเป็นแหล่งนำเข้าข้อมูล legacy/สำรองเท่านั้น ไม่ใช่ active business store
 - รายละเอียดตารางทั้งหมดดูได้ที่ [er-diagram.md](er-diagram.md)
 

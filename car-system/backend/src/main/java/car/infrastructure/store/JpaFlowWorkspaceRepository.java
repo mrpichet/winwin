@@ -173,6 +173,10 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
                 head.singleProblemFrequency,
                 selectedTechniques,
                 head.primaryTechnique,
+                head.paretoThreshold,
+                head.histogramBinWidth,
+                head.histogramBinMin,
+                head.histogramBinMax,
                 step4Fmea,
                 step4Pick,
                 carInfo,
@@ -201,6 +205,18 @@ public class JpaFlowWorkspaceRepository implements FlowWorkspaceRepository {
         head.singleProblemDescription = blankToNull(workspace.singleProblemDescription());
         head.singleProblemFrequency = workspace.singleProblemFrequency();
         head.primaryTechnique = blankToNull(workspace.primaryTechnique());
+        Integer pt = workspace.paretoThreshold();
+        head.paretoThreshold = (pt != null && pt >= 1 && pt <= 99) ? pt : null;
+        head.histogramBinWidth = (workspace.histogramBinWidth() != null
+                && workspace.histogramBinWidth().signum() > 0)
+                ? workspace.histogramBinWidth().setScale(3, java.math.RoundingMode.HALF_UP)
+                : null;
+        head.histogramBinMin = workspace.histogramBinMin() != null
+                ? workspace.histogramBinMin().setScale(3, java.math.RoundingMode.HALF_UP)
+                : null;
+        head.histogramBinMax = workspace.histogramBinMax() != null
+                ? workspace.histogramBinMax().setScale(3, java.math.RoundingMode.HALF_UP)
+                : null;
 
         CarInformation carInfo = workspace.carInfo();
         if (carInfo != null) {

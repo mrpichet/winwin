@@ -130,6 +130,14 @@ public final class JpaFlowEntities {
         public Integer singleProblemFrequency;
         @Column(name = "primary_technique", length = 30)
         public String primaryTechnique;
+        @Column(name = "pareto_threshold")
+        public Integer paretoThreshold;
+        @Column(name = "histogram_bin_width", precision = 18, scale = 3)
+        public BigDecimal histogramBinWidth;
+        @Column(name = "histogram_bin_min", precision = 18, scale = 3)
+        public BigDecimal histogramBinMin;
+        @Column(name = "histogram_bin_max", precision = 18, scale = 3)
+        public BigDecimal histogramBinMax;
         @Column(name = "car_product_project_name", length = 500)
         public String carProductProjectName;
         @Column(name = "car_topic", length = 1000)
