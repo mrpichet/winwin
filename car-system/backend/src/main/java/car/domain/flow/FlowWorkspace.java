@@ -1,5 +1,6 @@
 package car.domain.flow;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -20,6 +21,10 @@ public record FlowWorkspace(
         Integer singleProblemFrequency,
         List<String> selectedTechniques,
         String primaryTechnique,
+        Integer paretoThreshold,
+        BigDecimal histogramBinWidth,
+        BigDecimal histogramBinMin,
+        BigDecimal histogramBinMax,
         Map<String, Step4FmeaScore> step4FmeaScores,
         Map<String, String> step4PickAssignments,
         CarInformation carInfo,
@@ -36,6 +41,7 @@ public record FlowWorkspace(
                 null, null, null, null, null, null,
                 null, null, null, null,
                 List.of("FMEA"), null,
+                null, null, null, null,
                 Map.of(), Map.of(),
                 null, List.of(), List.of(), null,
                 List.of(), List.of(), List.of(), List.of()

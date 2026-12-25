@@ -52,6 +52,10 @@ erDiagram
         date period_from
         date period_to
         string primary_technique
+        int pareto_threshold "V17: Pareto XX/XX threshold (nullable)"
+        decimal histogram_bin_width "V17: Histogram bin width (nullable)"
+        decimal histogram_bin_min "V17: Histogram X min (nullable)"
+        decimal histogram_bin_max "V17: Histogram X max (nullable)"
         string car_topic
         string issue_id
         string approved_by "V13: Approved By (nullable)"
@@ -74,7 +78,7 @@ erDiagram
     }
 ```
 
-CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM` (`metric_value` V12, `source_file_name` & `source_sheet_name` V16), `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, `FLOW_HYPOTHESIS_CONFIG`, และตารางเชิงสัมพันธ์เพิ่มเติม (V7–V16): `FLOW_SELECTED_TECHNIQUE`, `FLOW_STEP4_FMEA` (`process_activity` V14), `FLOW_STEP4_PICK_CHART`, `FLOW_TEAM_MEMBER`, `FLOW_SELECTED_RC_METHOD`, `FLOW_FISHBONE`, `FLOW_FIVE_WHYS_STEP`, `FLOW_RC_SUMMARY_DETAIL`, `FLOW_STEP6_FMEA` (`process_activity` V14), `FLOW_ACTION_PROPOSAL` (`phase_found`).
+CAR Flow tables include `CAR_FLOW_PROJECT`, `FLOW_PROBLEM` (`metric_value` V12, `source_file_name` & `source_sheet_name` V16), `FLOW_PROBLEM_COLUMN`, `PROBLEM_GROUP`, `PROBLEM_GROUP_PROBLEM`, `FLOW_SELECTION`, `FLOW_SELECTION_GROUP`, `ROOT_CAUSE_STATE`, `ROOT_CAUSE_ANALYSIS`, `ROOT_CAUSE_ITEM`, `CONFIRMED_CAUSE`, `FLOW_ACTION`, `FLOW_ACTION_CAUSE`, `EFFECTIVENESS_RESULT`, `EFFECTIVENESS_MEASURE`, `FLOW_PARETO_WEIGHT`, `FLOW_HYPOTHESIS_CONFIG`, และตารางเชิงสัมพันธ์เพิ่มเติม (V7–V17): `FLOW_SELECTED_TECHNIQUE`, `FLOW_STEP4_FMEA` (`process_activity` V14), `FLOW_STEP4_PICK_CHART`, `FLOW_TEAM_MEMBER`, `FLOW_SELECTED_RC_METHOD`, `FLOW_FISHBONE`, `FLOW_FIVE_WHYS_STEP`, `FLOW_RC_SUMMARY_DETAIL`, `FLOW_STEP6_FMEA` (`process_activity` V14), `FLOW_ACTION_PROPOSAL` (`phase_found`).
 
 ```mermaid
 erDiagram
